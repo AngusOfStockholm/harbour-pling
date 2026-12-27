@@ -14,6 +14,7 @@ class NotificationActivation : public QObject
     Q_PROPERTY(QString testLabel READ testLabel NOTIFY testChanged)
     Q_PROPERTY(QString testCode READ testCode NOTIFY testChanged)
     Q_PROPERTY(int testCount READ testCount NOTIFY testChanged)
+    Q_PROPERTY(QString messageKey READ messageKey NOTIFY messageChanged)
 
 public:
     explicit NotificationActivation(QObject *parent = nullptr);
@@ -25,7 +26,13 @@ public:
     QString testLabel() const { return m_testLabel; }
     QString testCode() const { return m_testCode; }
     int testCount() const { return m_testCount; }
+    QString messageKey() const { return m_messageKey; }
 
+    Q_INVOKABLE QString prepareMessage(const QString &server, const QString &account,
+                                       const QString &eventId, const QString &recipient);
+    Q_INVOKABLE QString messageUrl(const QString &server, const QString &account,
+                                   bool needsLogin) const;
+    Q_INVOKABLE void finishMessage(const QString &key);
     Q_INVOKABLE QString prepareTest(const QString &label);
     Q_INVOKABLE QString codeFor(const QString &key) const;
     Q_INVOKABLE QVariantList actionsFor(const QString &key) const;
@@ -40,11 +47,14 @@ public slots:
 signals:
     void foregroundRequested();
     void testChanged();
+    void messageChanged();
 
 private:
     QString takeTest(const QString &key);
 
     QSettings m_settings;
+    QSettings m_targets;
+    QString m_messageKey;
     bool m_available = false;
     bool m_activationRequested = false;
     QString m_testLabel;

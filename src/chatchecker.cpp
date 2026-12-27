@@ -40,6 +40,9 @@ FILE & CONTEXT RULE:
 #include <QNetworkCookieJar>
 #include <QNetworkReply>
 #include <QNetworkRequest>
+#include <QRegularExpression>
+#include <QSet>
+#include <QStringList>
 #include <QTimer>
 #include <QUrl>
 #include <QUrlQuery>
@@ -128,6 +131,28 @@ QString activityTime(const QDateTime &when)
     if (when.date() != QDate::currentDate())
         return QLocale().toString(when.date(), "d MMM");
     return QLocale().toString(when.time(), QLocale::ShortFormat);
+}
+
+bool validAlerts(const QJsonArray &alerts, int afterId, int throughId)
+{
+    static const QRegularExpression recipientFormat(QStringLiteral("^[a-f0-9]{32}$"));
+    QSet<QString> chats;
+    QSet<int> ids;
+    for (const QJsonValue &value : alerts) {
+        const QJsonObject alert = value.toObject();
+        const int id = alert.value("message_id").toInt();
+        const QString chat = alert.value("chat").toString();
+        if (id <= afterId || id > throughId || ids.contains(id)
+                || chat.isEmpty() || chat == "masterchatt" || chats.contains(chat)
+                || alert.value("title").toString().isEmpty()
+                || alert.value("sender").toString().isEmpty()
+                || !alert.value("preview").isString() || alert.value("count").toInt() < 1
+                || !recipientFormat.match(alert.value("recipient").toString()).hasMatch())
+            return false;
+        ids.insert(id);
+        chats.insert(chat);
+    }
+    return true;
 }
 
 }
@@ -228,6 +253,7 @@ void ChatChecker::clearActivity()
     m_unreadChats = -1;
     m_lastCheck = QDateTime();
     m_lastIncoming = QDateTime();
+    m_linkStatus.clear();
     emit activityChanged();
 }
 
@@ -528,6 +554,10 @@ void ChatChecker::poll()
     QUrl url(m_baseUrl + "/poll");
     QUrlQuery query;
     query.addQueryItem("after_id", QString::number(m_lastSeenId));
+    query.addQueryItem("pling", "1");
+    const int through = m_settings.value("through/" + m_positionKey).toInt();
+    if (through > m_lastSeenId)
+        query.addQueryItem("through_id", QString::number(through));
     url.setQuery(query);
     QNetworkReply *reply = m_network.get(requestFor(url));
     limitRequestTime(reply);
@@ -571,30 +601,108 @@ void ChatChecker::handlePollReply(QNetworkReply *reply)
         return;
     }
 
+    const bool incoming = obj.value("has_unseen_from_others").toBool();
+    const QJsonObject pling = obj.value("pling").toObject();
+    QJsonArray alerts;
+    if (obj.contains("pling")) {
+        alerts = pling.value("alerts").toArray();
+        if (pling.value("version").toInt() != 1 || !pling.value("alerts").isArray()
+                || incoming != !alerts.isEmpty() || !validAlerts(alerts, m_lastSeenId, latest)) {
+            retryLater(tr("Invalid notification targets"));
+            return;
+        }
+        if (pling.value("account").toString() != m_user) {
+            requireSignIn(tr("Chat account changed. Please sign in again."));
+            return;
+        }
+        m_linkStatus = tr("Message links supported");
+    } else {
+        // The old response has no message address. The cursor might be our own post.
+        m_linkStatus = tr("Message links need a newer chat server");
+        if (incoming) {
+            QJsonObject legacy;
+            legacy.insert("title", QStringLiteral("Pling"));
+            legacy.insert("sender", obj.value("latest_other_sender"));
+            legacy.insert("preview", obj.value("latest_other_preview"));
+            alerts.append(legacy);
+        }
+    }
+
     m_renewing = false;
-    m_retrySeconds = 0;
     m_lastCheck = QDateTime::currentDateTime();
     m_unreadChats = countUnreadChats(obj.value("chats").toArray());
     if (!m_hasPosition) {
         setLastSeenId(latest);
         setStatus(tr("Baseline set to %1").arg(latest));
     } else if (latest > m_lastSeenId) {
-        setLastSeenId(latest);
-        if (obj.value("has_unseen_from_others").toBool()) {
+        if (incoming) {
+            if (!publishAlerts(alerts, latest)) {
+                retryLater(tr("Could not publish all chat notifications"));
+                return;
+            }
             m_lastIncoming = m_lastCheck;
-            const QString sender = obj.value("latest_other_sender").toString();
-            const QString preview = obj.value("latest_other_preview").toString();
-            QString body = sender;
-            if (!preview.isEmpty())
-                body += (body.isEmpty() ? QString() : QStringLiteral(": ")) + preview;
-            emit notifyRequested("Pling", body.isEmpty() ? tr("New message") : body);
             setStatus(tr("New message received"));
         } else {
             setStatus(tr("No new messages from others"));
         }
+        setLastSeenId(latest);
     } else {
         setStatus(tr("No new messages"));
     }
+    if (m_settings.contains("through/" + m_positionKey)) {
+        m_settings.remove("through/" + m_positionKey);
+        m_settings.remove("confirmed/" + m_positionKey);
+        m_settings.sync();
+    }
+    m_retrySeconds = 0;
     emit activityChanged();
     setBusy(false);
+}
+
+void ChatChecker::notificationPresented(const QString &eventId)
+{
+    if (eventId == m_waitingForPublication)
+        m_waitingForPublication.clear();
+}
+
+bool ChatChecker::publishAlerts(const QJsonArray &alerts, int throughId)
+{
+    const QString receiptKey = "confirmed/" + m_positionKey;
+    QStringList confirmed = m_settings.value(receiptKey).toStringList();
+    // Keep retries within this batch even when more messages arrive meanwhile.
+    m_settings.setValue("through/" + m_positionKey, throughId);
+    m_settings.sync();
+    if (m_settings.status() != QSettings::NoError)
+        return false;
+    for (const QJsonValue &value : alerts) {
+        const QJsonObject alert = value.toObject();
+        const QString recipient = alert.value("recipient").toString();
+        const QString id = recipient.isEmpty() ? "legacy-" + QString::number(throughId)
+                                               : QString::number(alert.value("message_id").toInt());
+        if (confirmed.contains(id))
+            continue;
+        const int count = alert.value("count").toInt(1);
+        QString title = alert.value("title").toString().simplified();
+        const QString sender = alert.value("sender").toString().simplified();
+        QString body = alert.value("preview").toString().simplified();
+        if (!sender.isEmpty() && title.compare(sender, Qt::CaseInsensitive) != 0)
+            body = body.isEmpty() ? sender : sender + QStringLiteral(": ") + body;
+        if (count > 1)
+            title = tr("%1 (%2)").arg(title).arg(count);
+
+        // QML publishes synchronously and confirms a positive Nemo ID before returning.
+        m_waitingForPublication = id;
+        emit notifyRequested(id, title, body.isEmpty() ? tr("New message") : body,
+                             recipient, confirmed.isEmpty());
+        if (!m_waitingForPublication.isEmpty()) {
+            m_waitingForPublication.clear();
+            return false;
+        }
+        confirmed.append(id);
+        m_settings.setValue(receiptKey, confirmed);
+        m_settings.sync();
+        if (m_settings.status() != QSettings::NoError)
+            return false;
+    }
+    return true;
 }

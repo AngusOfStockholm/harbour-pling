@@ -40,6 +40,7 @@ FILE & CONTEXT RULE:
 #include <QUrl>
 
 class QNetworkReply;
+class QJsonArray;
 class ChatCredentials;
 
 class ChatChecker : public QObject
@@ -59,6 +60,7 @@ class ChatChecker : public QObject
     Q_PROPERTY(QString lastCheckTime READ lastCheckTime NOTIFY activityChanged)
     Q_PROPERTY(QString lastIncomingTime READ lastIncomingTime NOTIFY activityChanged)
     Q_PROPERTY(bool retrying READ retrying NOTIFY activityChanged)
+    Q_PROPERTY(QString linkStatus READ linkStatus NOTIFY activityChanged)
 
 public:
     explicit ChatChecker(QObject *parent = nullptr);
@@ -76,8 +78,10 @@ public:
     QString lastCheckTime() const;
     QString lastIncomingTime() const;
     bool retrying() const { return m_retrySeconds > 0; }
+    QString linkStatus() const { return m_linkStatus; }
 
     void startSession();
+    void notificationPresented(const QString &eventId);
     void checkWhenDue();
     bool signIn(const QString &server, const QString &user, const QString &password);
     Q_INVOKABLE void checkNow();
@@ -98,7 +102,8 @@ signals:
     void busyChanged();
     void activityChanged();
 
-    void notifyRequested(const QString &summaryText, const QString &bodyText);
+    void notifyRequested(const QString &eventId, const QString &summaryText,
+                         const QString &bodyText, const QString &recipient, bool playSound);
 private:
     void setStatus(const QString &value);
     void setCredentialStatus(const QString &value);
@@ -116,6 +121,7 @@ private:
     void retryLater(const QString &message);
     void poll();
     void handlePollReply(QNetworkReply *reply);
+    bool publishAlerts(const QJsonArray &alerts, int throughId);
 
     QSettings m_settings;
     ChatCredentials *m_credentials;
@@ -139,6 +145,8 @@ private:
     int m_unreadChats = -1;
     QDateTime m_lastCheck;
     QDateTime m_lastIncoming;
+    QString m_linkStatus;
+    QString m_waitingForPublication;
 };
 
 #endif // CHATCHECKER_H

@@ -7,7 +7,7 @@ harbour-pling presents Chattifnatt in a Sailfish WebView and posts native notifi
 ## Current structure
 
 - `src/harbour-pling.cpp` registers notification activation before loading QML. Normal launch and a valid cold notification launch start the same window and polling coordinator once. Situations handles phone startup.
-- `src/notificationactivation.cpp` owns the session bus receiver and the local A/B trial destinations. `qml/pages/NotificationTestResult.qml` shows the result in either chat or settings without replacing the existing WebView.
+- `src/notificationactivation.cpp` owns the session bus receiver, persisted message destinations and local A/B trial destinations. `qml/pages/NotificationTestResult.qml` shows a test result in either chat or settings without replacing the existing WebView.
 - `src/chatchecker.cpp` owns the native session, authentication, retries, interpretation of chat responses and a poll position for each HTTPS server and username pair.
 - `src/chatcredentials.cpp` writes an owner-only device-lock secret containing the server, account and password. It reads the new entry back before telling the caller to replace an older one. The saved password is never exposed to QML.
 - `src/d2dsource.cpp` owns D2D configuration, bearer authentication, feed parsing, page handling and its independent opaque cursor.
@@ -44,14 +44,23 @@ Relay JSON response
 
 The `NotificationTests` settings group holds up to 16 pending keys for each label, so dismissals cannot grow storage indefinitely. Failed publication removes the key. An accepted key is removed before display. The four-character code is for visual comparison only. The count resets when the process restarts. These trial records contain no conversation, URL or account data.
 
+## Real chat taps in build C
+
+`src/chatchecker.cpp` opts into `/poll?after_id=…&pling=1`. An older server still supplies a conventional ping and settings report that message links need a newer server. With a matching server, Pling validates the account, message IDs, chat slugs and recipient labels before requesting alerts. Each affected chat gets one alert for its newest incoming message. Only the first published entry requests sound. D2D keeps its separate callback and external HTTPS destination.
+
+The chat cursor advances after successful publication. Pling records the upper boundary of a batch and confirmed message IDs per account. A retry supplies `through_id` so later messages wait for the next poll. The confirmation relies on the synchronous publication result from Nemo. A process exit between publication and recording the result could replay that alert.
+
+The existing D-Bus action carries only a local key. Before publishing, Pling stores the destination in the `ChatNotifications` settings group. It records an account and server fingerprint, the numeric message ID and a public recipient label. It keeps at most 1,024 entries, preserving a pending tap. A selected key stays pending across sign-in, offline retry and process restart until completed, declined or superseded. Only the configured HTTPS server can receive the constructed address.
+
+`qml/pages/ChatPage.qml` reuses the loaded viewer and requests only a yes/no answer about unsent work. If the page cannot confirm it is safe to leave, the user decides whether to discard the current work. A cold tap opens the message or its login form before any default chat. Chattifnatt checks the viewer's account and membership, positions the post and acknowledges it only once visible. The matching embedded page leaves sound and notification registration to Pling. Ordinary browsers retain their own web behaviour.
+
 ## Current limitations
 
 - The OS can suspend polling. A closed process cannot receive fresh alerts. Catch-up starts when Pling is running and authenticated again.
 - The native session and WebView use separate cookie stores. The viewer can ask for its own login. Use the same username. The resume marker records a visit to the conversation, and cannot prove which account signed in. Clearing the marker forces the web login form next time. Native sign-out does not erase the engine's cookie database. Use Chattifnatt's Logout to clear its server cookies. A return to the web login page after viewing a conversation also signs Pling out, including when a web session expires.
-- The current server can still play a web sound in addition to the native ping. Suppressing that sound in the embedded viewer needs the server integration described in `CHATTIFNATT_INTEGRATION_PLAN.md`.
-- The chat cursor advances before publication. A crash or publication failure can still lose a chat alert. D2D receives its own publication result and retains its separate cursor.
+- The previous server can still play a web sound in addition to the native ping. Exact links and embedded sound suppression require the matching Chattifnatt changes. A different browser with its own push subscription remains independent.
 - The D2D bearer token is held only in memory and must be re-entered after process restart.
-- The current chat response has no exact destination. Real chat links still need Relay support and a successful Jolla activation trial. D2D links continue to open externally while Pling is running.
+- Test A and B launched the app both while running and after closing. The joint trial of real message links, the WebView draft check and sound behaviour on the Jolla is outstanding.
 
 ## Direction for multiple sources
 

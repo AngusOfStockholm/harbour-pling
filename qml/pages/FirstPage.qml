@@ -59,7 +59,7 @@ Page {
             MenuItem {
                 text: qsTr("Send test notification")
                 onClicked: page.plingWindow.publishNotification("test", "", qsTr("Pling"),
-                                                                qsTr("Manual test notification"), "")
+                                                                qsTr("Manual test notification"), "", "", true)
             }
             MenuItem {
                 text: qsTr("Reload chat")
@@ -174,12 +174,22 @@ Page {
                 text: chatChecker.loggedIn ? qsTr("Sign out") : qsTr("Forget sign-in")
                 onClicked: remorse.execute(qsTr("Signed out and forgot saved sign-in"), function() {
                     passwordField.text = ""
+                    if (notificationActivation.messageKey)
+                        notificationActivation.finishMessage(notificationActivation.messageKey)
                     chatChecker.resetSession()
                 })
             }
 
             SectionHeader { text: qsTr("Notifications") }
 
+            Label {
+                x: Theme.horizontalPageMargin
+                width: page.labelWidth
+                visible: notificationActivation.available && text.length > 0
+                text: chatChecker.linkStatus
+                color: Theme.secondaryColor
+                wrapMode: Text.Wrap
+            }
             Label {
                 x: Theme.horizontalPageMargin
                 width: page.labelWidth

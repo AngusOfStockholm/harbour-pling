@@ -2,7 +2,7 @@ Name:       harbour-pling
 
 Summary:    Chattifnatt viewer and native Pling notifications
 Version:    0.1
-Release:    3
+Release:    4
 License:    LICENSE
 URL:        http://example.org/
 Source0:    %{name}-%{version}.tar.bz2

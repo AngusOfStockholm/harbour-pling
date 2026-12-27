@@ -37,14 +37,15 @@ PollingCoordinator::PollingCoordinator(ChatChecker *chatSource,
     connect(m_d2dSource, &D2DSource::baseUrlChanged, this, updateD2DPolling);
 
     connect(m_chatSource, &ChatChecker::notifyRequested, this,
-            [this](const QString &summary, const QString &body) {
-        emit notifyRequested("chat", QString(), summary, body, QString());
+            [this](const QString &eventId, const QString &summary, const QString &body,
+                   const QString &recipient, bool playSound) {
+        emit notifyRequested("chat", eventId, summary, body, QString(), recipient, playSound);
     });
 
     connect(m_d2dSource, &D2DSource::notifyRequested, this,
             [this](const QString &eventId, const QString &summary,
                    const QString &body, const QString &targetUrl) {
-        emit notifyRequested("d2d", eventId, summary, body, targetUrl);
+        emit notifyRequested("d2d", eventId, summary, body, targetUrl, QString(), true);
     });
 }
 
@@ -107,7 +108,9 @@ void PollingCoordinator::stopPolling()
 void PollingCoordinator::notificationPresented(const QString &source,
                                                 const QString &eventId)
 {
-    if (source == "d2d")
+    if (source == "chat")
+        m_chatSource->notificationPresented(eventId);
+    else if (source == "d2d")
         m_d2dSource->notificationPresented(eventId);
 }
 

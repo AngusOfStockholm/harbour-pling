@@ -51,12 +51,22 @@ ApplicationWindow {
         }
         var title = qsTr("Pling test %1").arg(label)
         var body = qsTr("Open test %1 · %2").arg(label).arg(notificationActivation.codeFor(key))
-        if (!publishNotification("linkTest", key, title, body, ""))
+        if (!publishNotification("linkTest", key, title, body, "", "", true))
             notificationActivation.cancelTest(key)
     }
 
     // Notifications outlive page changes. Neither page has to be visible to ping.
-    function publishNotification(source, eventId, summaryText, bodyText, targetUrl) {
+    function publishNotification(source, eventId, summaryText, bodyText, targetUrl, recipient, playSound) {
+        var key = ""
+        if (source === "chat" && recipient && notificationActivation.available) {
+            key = notificationActivation.prepareMessage(chatChecker.baseUrl, chatChecker.user,
+                                                         eventId, recipient)
+            if (!key) {
+                lastNotifyEvent = qsTr("Could not save chat notification")
+                pollingCoordinator.notificationPresentationFailed(source, eventId)
+                return false
+            }
+        }
         var alert = notificationComponent.createObject(appWindow, {
             "summary": summaryText,
             "body": bodyText,
@@ -64,10 +74,15 @@ ApplicationWindow {
         })
         if (alert) {
             try {
-                if (source === "linkTest") {
+                if (key || source === "linkTest") {
                     alert.previewSummary = summaryText
                     alert.previewBody = bodyText
-                    alert.remoteActions = notificationActivation.actionsFor(eventId)
+                    alert.remoteActions = notificationActivation.actionsFor(key || eventId)
+                }
+                if (playSound === false) {
+                    // Keep additional entries in Events without requesting another ping.
+                    alert.category = ""
+                    alert.soundName = ""
                 }
                 alert.publish()
                 if (alert.replacesId > 0) {
@@ -80,6 +95,8 @@ ApplicationWindow {
             }
             alert.destroy()
         }
+        if (key)
+            notificationActivation.finishMessage(key)
         lastNotifyEvent = qsTr("Could not publish notification")
         pollingCoordinator.notificationPresentationFailed(source, eventId)
         return false
@@ -105,8 +122,8 @@ ApplicationWindow {
 
     Connections {
         target: pollingCoordinator
-        onNotifyRequested: appWindow.publishNotification(source, eventId, summaryText,
-                                                          bodyText, targetUrl)
+        onNotifyRequested: appWindow.publishNotification(source, eventId, summaryText, bodyText,
+                                                          targetUrl, recipient, playSound)
     }
 
     Connections {

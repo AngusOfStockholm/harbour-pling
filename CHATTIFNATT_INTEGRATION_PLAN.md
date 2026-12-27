@@ -1,6 +1,6 @@
 # Pling and Chattifnatt
 
-27 December 2026 · Build B on the Jolla · A and B opened correctly with Pling running and after closing it
+27 December 2026 · Build B confirmed on the Jolla · Build C and Chattifnatt message links ready locally for a joint trial
 
 ## What should happen on the Jolla
 
@@ -141,9 +141,12 @@ The launcher and notification startup use the existing Sailjail identity and per
 
 ### 3 · Chattifnatt — message links and embedded mode
 
-Extend `app/db.py` at `get_latest_message_state_for_user` and the history queries. In `app/main.py`, coordinate `poll_chat`, the new message route, `login_submit` and `home`. Use a validated message ID for the login return. Reuse `app/templates/message_batch.html` markup and coordinate focus with `app/templates/thread.html` and `app/templates/_event_calendar.js`.
+The local Chattifnatt checkpoint `checkpoint/pling-message-links` (`ba79965`) starts at `97dd333`. The seven-file runtime patch is `pling-chattifnatt-0.1-4.patch` beside the repositories. Apply only the reviewed changes to the site-specific source. Keep private settings and data on Relay. The local Chattifnatt README describes preflight and rollback. No server update has been deployed.
 
-If build A confirms separate sessions, coordinate viewer sign-in through `app/auth.py` and `app/main.py`. Test expired and mismatched accounts without changing ordinary browser login.
+The opt-in poll selects one incoming message per chat. Fetching `/messages/{id}` checks membership and does not change read state. A separate request confirms the visible post. The native and web sessions remain separate. A missing or mismatched web session uses a message-specific login return and may still need a password.
+
+- [x] Local checks passed with temporary databases and mocked push. The 82 Python tests include 12 new Pling cases. The JavaScript checks cover ordinary polling, masterchatt, attention, likes, events, message placement, hidden pages, draft checks and sound suppression.
+- [x] Sixteen ordinary responses matched the baseline for status, redirects, cache headers and non-script content. A trial patch application preserved synthetic differences in private settings. Reversal restored a clean baseline.
 
 - [ ] Compare an ordinary browser against the pre-change baseline with synthetic data. Check login and logout, chat switching and `masterchatt`, history, scrolling, replies, likes, photos, calendar discussions and read markers.
 - [ ] Check browser sound, notification prompts, push registration and delivery with Pling running and closed. Scope any suppression to the embedded viewer. Verify the default poll response still works with an already open browser tab and the previous Pling.
@@ -152,7 +155,12 @@ If build A confirms separate sessions, coordinate viewer sign-in through `app/au
 
 ### 4 · Jolla build C — real notifications
 
-Carry the target through `src/chatchecker.cpp` at `handlePollReply` and `src/pollingcoordinator.cpp` at notification forwarding and publication callbacks. Update their headers. Use the tested activation route for every chat tap. With an older server, retain the previous alert behaviour and report that exact links are unavailable. Never guess a target.
+Build B is saved locally at `checkpoint/pling-activation-b` (`21af92a`). Build C is RPM `0.1-4`. Its source has been reviewed without operating the Sailfish build environment. The project file, dependencies, launcher and sandbox permissions are unchanged from B.
+
+1. Drew builds and deploys with the known working Qt Creator configuration. With the previous server, expect **Message links need a newer chat server** under Notifications. Pings and the A/B trial still work.
+2. With the matching server, confirm **Message links supported**. Use fresh real alerts for the trial. Existing real notifications from earlier versions lack a target.
+3. Keep Pling on its cover. Send a photo from a second account to one chat, then post from your own account in another chat before the next check. Open the photo alert from Events. Look for its original chat and a brief outline around the photo. The composer should be empty.
+4. Send to two different chats within one check. Look for one entry per chat and listen for one sound. Tap the older entry first, then test a banner while an unsent draft is open. **Stay here** should preserve the draft. The closed-app check uses alerts already in Events.
 
 - [ ] Repeat the A/B test with real messages. Confirm the preview, conversation, highlighted bubble and reply destination agree.
 - [ ] With Pling closed and remembered sign-in valid, tap a notification. Confirm it opens directly on the message without a password prompt, an intermediate chat or a second polling timer.

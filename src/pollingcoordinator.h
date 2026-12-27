@@ -40,7 +40,9 @@ signals:
                          const QString &eventId,
                          const QString &summaryText,
                          const QString &bodyText,
-                         const QString &targetUrl);
+                         const QString &targetUrl,
+                         const QString &recipient,
+                         bool playSound);
 
 private:
     void checkTimedSources();
