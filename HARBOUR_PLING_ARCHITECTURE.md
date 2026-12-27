@@ -60,7 +60,7 @@ The existing D-Bus action carries only a local key. Before publishing, Pling sto
 - The native session and WebView use separate cookie stores. The viewer can ask for its own login. Use the same username. The resume marker records a visit to the conversation, and cannot prove which account signed in. Clearing the marker forces the web login form next time. Native sign-out does not erase the engine's cookie database. Use Chattifnatt's Logout to clear its server cookies. A return to the web login page after viewing a conversation also signs Pling out, including when a web session expires.
 - The previous server can still play a web sound in addition to the native ping. Exact links and embedded sound suppression require the matching Chattifnatt changes. A different browser with its own push subscription remains independent.
 - The D2D bearer token is held only in memory and must be re-entered after process restart.
-- Test A and B launched the app both while running and after closing. The joint trial of real message links, the WebView draft check and sound behaviour on the Jolla is outstanding.
+- On the Jolla, real Events entries opened the same chat and switched chats. Two messages in one chat received in separate checks produced two audible alerts and one unread chat on the cover. Each entry highlighted its own post. **Stay here** preserved an unsent draft. Cold starts have been verified with the A/B test entries. Real alerts after process exit and multiple conversations in one polling interval still need a device check.
 
 ## Direction for multiple sources
 

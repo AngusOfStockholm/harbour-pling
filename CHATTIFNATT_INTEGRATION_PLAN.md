@@ -1,6 +1,6 @@
 # Pling and Chattifnatt
 
-27 December 2026 · Build B confirmed on the Jolla · Build C and Chattifnatt message links ready locally for a joint trial
+27 December 2026 · Build C on the Jolla · Individual message highlights and draft protection confirmed
 
 ## What should happen on the Jolla
 
@@ -141,12 +141,15 @@ The launcher and notification startup use the existing Sailjail identity and per
 
 ### 3 · Chattifnatt — message links and embedded mode
 
-The local Chattifnatt checkpoint `checkpoint/pling-message-links` (`ba79965`) starts at `97dd333`. The seven-file runtime patch is `pling-chattifnatt-0.1-4.patch` beside the repositories. Apply only the reviewed changes to the site-specific source. Keep private settings and data on Relay. The local Chattifnatt README describes preflight and rollback. No server update has been deployed.
+The local Chattifnatt checkpoint `checkpoint/pling-message-links` (`ba79965`) starts at `97dd333`. The seven-file runtime patch `pling-chattifnatt-0.1-4.patch` was applied to Relay's own source on 27 December at 23:11 CET. The original source and rollback files are private on Relay. The local Chattifnatt README describes preflight and rollback.
 
 The opt-in poll selects one incoming message per chat. Fetching `/messages/{id}` checks membership and does not change read state. A separate request confirms the visible post. The native and web sessions remain separate. A missing or mismatched web session uses a message-specific login return and may still need a password.
 
 - [x] Local checks passed with temporary databases and mocked push. The 82 Python tests include 12 new Pling cases. The JavaScript checks cover ordinary polling, masterchatt, attention, likes, events, message placement, hidden pages, draft checks and sound suppression.
 - [x] Sixteen ordinary responses matched the baseline for status, redirects, cache headers and non-script content. A trial patch application preserved synthetic differences in private settings. Reversal restored a clean baseline.
+- [x] A staged copy on Relay passed login, ordinary polling, embedded and browser rendering, the incoming post followed by an own post in another chat, and read acknowledgement with synthetic data. Reversing the patch reproduced the original site files byte for byte.
+- [x] The live service retained the same ordinary login form. Public HTTPS checks confirmed sign-in protection, the message-specific login return and invalid target handling. Successful ordinary and Pling polls resumed. No live chat messages were sent during deployment.
+- [x] In an isolated test with two alerts for one conversation, the poll reported one unread chat after both arrivals, one after opening the older post and zero after opening the newer one. Opening them in reverse order kept the count at zero after both taps. Neither order produced duplicate alerts.
 
 - [ ] Compare an ordinary browser against the pre-change baseline with synthetic data. Check login and logout, chat switching and `masterchatt`, history, scrolling, replies, likes, photos, calendar discussions and read markers.
 - [ ] Check browser sound, notification prompts, push registration and delivery with Pling running and closed. Scope any suppression to the embedded viewer. Verify the default poll response still works with an already open browser tab and the previous Pling.
@@ -155,16 +158,28 @@ The opt-in poll selects one incoming message per chat. Fetching `/messages/{id}`
 
 ### 4 · Jolla build C — real notifications
 
-Build B is saved locally at `checkpoint/pling-activation-b` (`21af92a`). Build C is RPM `0.1-4`. Its source has been reviewed without operating the Sailfish build environment. The project file, dependencies, launcher and sandbox permissions are unchanged from B.
+Build B is saved locally at `checkpoint/pling-activation-b` (`21af92a`). Build C is saved at `checkpoint/pling-message-links-c` (`153b0a9`). The project file, dependencies, launcher and sandbox permissions are unchanged from B.
 
-1. Drew builds and deploys with the known working Qt Creator configuration. With the previous server, expect **Message links need a newer chat server** under Notifications. Pings and the A/B trial still work.
-2. With the matching server, confirm **Message links supported**. Use fresh real alerts for the trial. Existing real notifications from earlier versions lack a target.
+- [x] Drew built and deployed Pling `0.1-4` to the Jolla on 27 December.
+- [x] Pling opened signed in. After a successful check against the previous server, Notifications showed **Message links need a newer chat server**.
+- [x] With Pling on its cover, Drew saw **1 unread chat** after the test message.
+- [x] Drew confirmed the ping, banner and Events entry for the Build C test message on the previous server.
+- [x] Tapping those real entries in Events did nothing. The previous server supplied only a preview and sender for the incoming post. Pling had no message destination to attach. A/B notifications supply their own destinations.
+- [x] After the Relay update, Drew confirmed **Message links supported** on the Jolla using the same installed build C.
+- [x] The first fresh Events notification opened the intended test message after Drew accepted a warning about unsent work. Relay recorded one successful message view followed by a successful read acknowledgement for the same post.
+- [x] Two more Events entries opened directly without the warning. One was for the conversation already open and the other switched to a different conversation. Relay matched all three linked views to successful read acknowledgements for the respective posts.
+- [x] Drew tapped an alert for another conversation with unsent text in the composer. **Stay here** preserved the original conversation and text. Relay’s totals stayed at three linked views and three read acknowledgements.
+- [x] On the Jolla, two messages sent to the same conversation in separate polling intervals produced two audible notifications and **1 unread chat** on the cover. Opening the older Events entry highlighted the first message. The newer entry highlighted the second. Relay recorded distinct targets, older first, with a matching read acknowledgement after each view.
+- [ ] After reading both messages, check that the cover shows **No unread chats** on the next successful poll if there are no other unread conversations.
+
+1. Swipe left from chat to **Pling settings** and use **Check now** in the pull-down menu. Confirm **Message links supported** under **Notifications**. A page left open from before the update cannot report draft status. If prompted, use **Stay here** to preserve unsent work. Use **Discard and open** only if there is nothing to keep.
+2. Send a fresh test message from a second account. Tap its individual entry in Events and check that Pling opens the right conversation and highlights that message. Alerts published before the server update will still have no destination.
 3. Keep Pling on its cover. Send a photo from a second account to one chat, then post from your own account in another chat before the next check. Open the photo alert from Events. Look for its original chat and a brief outline around the photo. The composer should be empty.
 4. Send to two different chats within one check. Look for one entry per chat and listen for one sound. Tap the older entry first, then test a banner while an unsent draft is open. **Stay here** should preserve the draft. The closed-app check uses alerts already in Events.
 
 - [ ] Repeat the A/B test with real messages. Confirm the preview, conversation, highlighted bubble and reply destination agree.
 - [ ] With Pling closed and remembered sign-in valid, tap a notification. Confirm it opens directly on the message without a password prompt, an intermediate chat or a second polling timer.
 - [ ] Check an empty first sync, an own message, a burst across chats, a failed publication and retry. Listen for duplicates and verify D2D still opens its existing destination.
-- [ ] Tap while offline, signed out and drafting. Verify Retry, direct return after login, and the choice to keep the draft. Check that viewing an old post leaves newer messages unread.
+- [ ] Tap while offline and signed out in separate trials. Verify Retry and direct return after login. Check that viewing an old post leaves newer messages unread.
 
 **Scope boundary.** Opening an existing notification after Pling exits is included. Receiving new alerts while the process is stopped would require separate delivery work. Keep the existing polling model for this release. No change to other devices’ browser push delivery or to D2D navigation is planned.

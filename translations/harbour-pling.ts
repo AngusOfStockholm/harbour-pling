@@ -123,6 +123,30 @@
         <source>No new messages</source>
         <translation type="unfinished"></translation>
     </message>
+    <message>
+        <source>Invalid notification targets</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Chat account changed. Please sign in again.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Message links supported</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Message links need a newer chat server</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Could not publish all chat notifications</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>%1 (%2)</source>
+        <translation type="unfinished"></translation>
+    </message>
 </context>
 <context>
     <name>ChatPage</name>
@@ -152,6 +176,30 @@
     </message>
     <message>
         <source>Pling settings</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Opening this message will leave the current page. Any unsent text, photo or edits will be lost.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>This notification belongs to a different account or server.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Sign in to Pling to open this message.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Stay here</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Open chats</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Discard and open</source>
         <translation type="unfinished"></translation>
     </message>
 </context>
@@ -407,6 +455,10 @@
     </message>
     <message>
         <source>Open test %1 · %2</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Could not save chat notification</source>
         <translation type="unfinished"></translation>
     </message>
 </context>
