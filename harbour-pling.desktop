@@ -16,5 +16,6 @@ Name[de]=harbour-pling
 OrganizationName=org.myorg
 # ApplicationName does not have to be identical to Name
 ApplicationName=pling
+ExecDBus=harbour-pling --notification
 # The chat composer can attach photos from the Sailfish image picker.
 Permissions=Internet;WebView;Secrets;Pictures

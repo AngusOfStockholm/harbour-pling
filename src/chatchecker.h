@@ -32,6 +32,7 @@ FILE & CONTEXT RULE:
 #ifndef CHATCHECKER_H
 #define CHATCHECKER_H
 
+#include <QDateTime>
 #include <QElapsedTimer>
 #include <QObject>
 #include <QNetworkAccessManager>
@@ -54,6 +55,10 @@ class ChatChecker : public QObject
     Q_PROPERTY(QString status READ status NOTIFY statusChanged)
     Q_PROPERTY(bool loggedIn READ loggedIn NOTIFY loggedInChanged)
     Q_PROPERTY(bool busy READ busy NOTIFY busyChanged)
+    Q_PROPERTY(int unreadChats READ unreadChats NOTIFY activityChanged)
+    Q_PROPERTY(QString lastCheckTime READ lastCheckTime NOTIFY activityChanged)
+    Q_PROPERTY(QString lastIncomingTime READ lastIncomingTime NOTIFY activityChanged)
+    Q_PROPERTY(bool retrying READ retrying NOTIFY activityChanged)
 
 public:
     explicit ChatChecker(QObject *parent = nullptr);
@@ -67,6 +72,10 @@ public:
     QString status() const { return m_status; }
     bool loggedIn() const { return m_loggedIn; }
     bool busy() const { return m_busy; }
+    int unreadChats() const { return m_unreadChats; }
+    QString lastCheckTime() const;
+    QString lastIncomingTime() const;
+    bool retrying() const { return m_retrySeconds > 0; }
 
     void startSession();
     void checkWhenDue();
@@ -87,6 +96,7 @@ signals:
     void statusChanged();
     void loggedInChanged();
     void busyChanged();
+    void activityChanged();
 
     void notifyRequested(const QString &summaryText, const QString &bodyText);
 private:
@@ -101,6 +111,7 @@ private:
     void postLogin(const QString &password);
     void handleLoginReply(QNetworkReply *reply);
     void finishLogin();
+    void clearActivity();
     void requireSignIn(const QString &message);
     void retryLater(const QString &message);
     void poll();
@@ -125,6 +136,9 @@ private:
     bool m_renewing = false;
     QElapsedTimer m_retryClock;
     int m_retrySeconds = 0;
+    int m_unreadChats = -1;
+    QDateTime m_lastCheck;
+    QDateTime m_lastIncoming;
 };
 
 #endif // CHATCHECKER_H

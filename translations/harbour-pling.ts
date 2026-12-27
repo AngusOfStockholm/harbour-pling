@@ -166,15 +166,43 @@
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Polling stopped</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <source>Checking chats</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
         <source>Signing in…</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Polling paused</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Retrying…</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>First check…</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Polling active</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>No unread chats</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>unread chat</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>unread chats</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Checked %1</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Received %1</source>
         <translation type="unfinished"></translation>
     </message>
 </context>
@@ -312,6 +340,41 @@
         <source>D2D status: %1</source>
         <translation type="unfinished"></translation>
     </message>
+    <message>
+        <source>Test notification links. Send both, then open A first in Events.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Notification links unavailable. Pling could not register with D-Bus.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Send A</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Send B</source>
+        <translation type="unfinished"></translation>
+    </message>
+</context>
+<context>
+    <name>NotificationTestResult</name>
+    <message>
+        <source>Notification opened</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Test code %1</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Test taps this run · %1</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Back to Pling</source>
+        <translation type="unfinished"></translation>
+    </message>
 </context>
 <context>
     <name>SecondPage</name>
@@ -332,6 +395,18 @@
     </message>
     <message>
         <source>Could not publish notification</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Could not save a test destination</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Pling test %1</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Open test %1 · %2</source>
         <translation type="unfinished"></translation>
     </message>
 </context>

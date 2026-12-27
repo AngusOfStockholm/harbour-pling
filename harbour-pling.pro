@@ -42,7 +42,7 @@
 TARGET = harbour-pling
 
 CONFIG += sailfishapp c++11
-QT += network
+QT += network dbus
 PKGCONFIG += sailfishsecrets qt5embedwidget
 INCLUDEPATH += /usr/include/Sailfish
 
@@ -50,17 +50,20 @@ SOURCES += src/harbour-pling.cpp \
     src/chatchecker.cpp \
     src/chatcredentials.cpp \
     src/d2dsource.cpp \
+    src/notificationactivation.cpp \
     src/pollingcoordinator.cpp
 
 HEADERS += src/chatchecker.h \
     src/chatcredentials.h \
     src/d2dsource.h \
+    src/notificationactivation.h \
     src/pollingcoordinator.h
 
 DISTFILES += qml/harbour-pling.qml \
     qml/cover/CoverPage.qml \
     qml/pages/ChatPage.qml \
     qml/pages/FirstPage.qml \
+    qml/pages/NotificationTestResult.qml \
     qml/pages/SecondPage.qml \
     rpm/harbour-pling.changes.in \
     rpm/harbour-pling.changes.run.in \

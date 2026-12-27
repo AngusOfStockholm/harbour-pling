@@ -6,7 +6,8 @@ harbour-pling presents Chattifnatt in a Sailfish WebView and posts native notifi
 
 ## Current structure
 
-- `src/harbour-pling.cpp` exposes the two sources and coordinator to QML, then requests startup sign-in after the window has loaded. Situations handles phone startup.
+- `src/harbour-pling.cpp` registers notification activation before loading QML. Normal launch and a valid cold notification launch start the same window and polling coordinator once. Situations handles phone startup.
+- `src/notificationactivation.cpp` owns the session bus receiver and the local A/B trial destinations. `qml/pages/NotificationTestResult.qml` shows the result in either chat or settings without replacing the existing WebView.
 - `src/chatchecker.cpp` owns the native session, authentication, retries, interpretation of chat responses and a poll position for each HTTPS server and username pair.
 - `src/chatcredentials.cpp` writes an owner-only device-lock secret containing the server, account and password. It reads the new entry back before telling the caller to replace an older one. The saved password is never exposed to QML.
 - `src/d2dsource.cpp` owns D2D configuration, bearer authentication, feed parsing, page handling and its independent opaque cursor.
@@ -35,6 +36,14 @@ Relay JSON response
   -> publication result returned to PollingCoordinator
 ```
 
+## Cover and activation trial in build B
+
+`qml/cover/CoverPage.qml` uses the latest successful cross-chat poll in this session. `src/chatchecker.cpp` counts conversations using each chat's `has_unread` flag, excluding the aggregate `masterchatt`. Missing or malformed read flags leave the count unknown. **Received** records when Pling detected a new incoming message after initial sync. **Checked** records the successful poll. The cover has no separate timer or network requests and retains no sender or message data. Signing out clears the summary.
+
+`harbour-pling.desktop` uses [Sailjail activation](https://docs.sailfishos.org/Reference/Core_Areas_and_APIs/Apps_and_MW/Lipstick/Launchers/) with the existing `org.myorg.pling` identity. Only the two test buttons attach [Nemo remote actions](https://sailfishos.org/develop/docs/nemo-qml-plugin-notifications/qml-nemo-notifications-notification.html/). Each individual entry calls `OpenNotification` with a random one-use key. A group can call `Activate` without choosing a destination. A cold D-Bus launch waits for a valid call before showing the window. An ordinary launch can still check chats if registration fails, with the trial unavailable in settings.
+
+The `NotificationTests` settings group holds up to 16 pending keys for each label, so dismissals cannot grow storage indefinitely. Failed publication removes the key. An accepted key is removed before display. The four-character code is for visual comparison only. The count resets when the process restarts. These trial records contain no conversation, URL or account data.
+
 ## Current limitations
 
 - The OS can suspend polling. A closed process cannot receive fresh alerts. Catch-up starts when Pling is running and authenticated again.
@@ -42,7 +51,7 @@ Relay JSON response
 - The current server can still play a web sound in addition to the native ping. Suppressing that sound in the embedded viewer needs the server integration described in `CHATTIFNATT_INTEGRATION_PLAN.md`.
 - The chat cursor advances before publication. A crash or publication failure can still lose a chat alert. D2D receives its own publication result and retains its separate cursor.
 - The D2D bearer token is held only in memory and must be re-entered after process restart.
-- The current chat response has no exact destination. D2D links open externally while Pling is running. Durable notification activation and exact chat links are later stages.
+- The current chat response has no exact destination. Real chat links still need Relay support and a successful Jolla activation trial. D2D links continue to open externally while Pling is running.
 
 ## Direction for multiple sources
 

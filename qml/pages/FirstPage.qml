@@ -43,8 +43,11 @@ Page {
 
     RemorsePopup { id: remorse }
 
+    NotificationTestResult { id: testResult }
+
     SilicaFlickable {
         anchors.fill: parent
+        visible: !testResult.hasTest
         contentHeight: column.height + Theme.paddingLarge
 
         PullDownMenu {
@@ -196,6 +199,33 @@ Page {
                 text: qsTr("Last notification: %1").arg(page.plingWindow.lastNotifyEvent)
                 textFormat: Text.PlainText
                 wrapMode: Text.Wrap
+            }
+
+            Label {
+                x: Theme.horizontalPageMargin
+                width: page.labelWidth
+                text: notificationActivation.available
+                      ? qsTr("Test notification links. Send both, then open A first in Events.")
+                      : qsTr("Notification links unavailable. Pling could not register with D-Bus.")
+                color: Theme.secondaryColor
+                font.pixelSize: Theme.fontSizeSmall
+                wrapMode: Text.Wrap
+            }
+            Row {
+                x: Theme.horizontalPageMargin
+                width: page.labelWidth
+                spacing: Theme.paddingMedium
+                visible: notificationActivation.available
+                Button {
+                    width: (parent.width - parent.spacing) / 2
+                    text: qsTr("Send A")
+                    onClicked: page.plingWindow.sendLinkTest("A")
+                }
+                Button {
+                    width: (parent.width - parent.spacing) / 2
+                    text: qsTr("Send B")
+                    onClicked: page.plingWindow.sendLinkTest("B")
+                }
             }
 
             SectionHeader {

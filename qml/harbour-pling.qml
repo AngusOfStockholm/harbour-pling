@@ -43,6 +43,18 @@ ApplicationWindow {
 
     property string lastNotifyEvent: qsTr("None yet")
 
+    function sendLinkTest(label) {
+        var key = notificationActivation.prepareTest(label)
+        if (!key) {
+            lastNotifyEvent = qsTr("Could not save a test destination")
+            return
+        }
+        var title = qsTr("Pling test %1").arg(label)
+        var body = qsTr("Open test %1 · %2").arg(label).arg(notificationActivation.codeFor(key))
+        if (!publishNotification("linkTest", key, title, body, ""))
+            notificationActivation.cancelTest(key)
+    }
+
     // Notifications outlive page changes. Neither page has to be visible to ping.
     function publishNotification(source, eventId, summaryText, bodyText, targetUrl) {
         var alert = notificationComponent.createObject(appWindow, {
@@ -52,11 +64,16 @@ ApplicationWindow {
         })
         if (alert) {
             try {
+                if (source === "linkTest") {
+                    alert.previewSummary = summaryText
+                    alert.previewBody = bodyText
+                    alert.remoteActions = notificationActivation.actionsFor(eventId)
+                }
                 alert.publish()
                 if (alert.replacesId > 0) {
                     lastNotifyEvent = summaryText + " · " + bodyText
                     pollingCoordinator.notificationPresented(source, eventId)
-                    return
+                    return true
                 }
             } catch (error) {
                 // Report failure to the source without logging message contents.
@@ -65,6 +82,7 @@ ApplicationWindow {
         }
         lastNotifyEvent = qsTr("Could not publish notification")
         pollingCoordinator.notificationPresentationFailed(source, eventId)
+        return false
     }
 
     Component {

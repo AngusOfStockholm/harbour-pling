@@ -9,6 +9,7 @@ WebViewPage {
     property var settingsPage
     readonly property bool canOpenChat: status === PageStatus.Active
                                         && Qt.application.state === Qt.ApplicationActive
+                                        && !testResult.hasTest
                                         && chatChecker.loggedIn
     property bool chatRequested: false
     property bool hadConversation: false
@@ -60,6 +61,8 @@ WebViewPage {
         onSessionEnded: page.closeViewer()
     }
 
+    NotificationTestResult { id: testResult }
+
     Label {
         id: loginHint
         x: Theme.horizontalPageMargin
@@ -77,12 +80,14 @@ WebViewPage {
         anchors.fill: parent
         anchors.topMargin: loginHint.visible ? loginHint.height + 2 * Theme.paddingMedium : 0
         active: page.chatRequested
-        visible: active && !page.viewerProblem && status !== Loader.Error
+        visible: active && !testResult.hasTest && !page.viewerProblem && status !== Loader.Error
 
         sourceComponent: Component {
             WebView {
                 id: chat
                 webViewPage: page
+                // A notification result can hide the viewer on an otherwise active page.
+                active: page.canOpenChat && viewer.visible
                 readonly property bool pageLoaded: loaded
 
                 Component.onCompleted: {
@@ -145,7 +150,7 @@ WebViewPage {
         anchors.centerIn: parent
         width: parent.width - 2 * Theme.horizontalPageMargin
         spacing: Theme.paddingLarge
-        visible: !viewer.visible
+        visible: !testResult.hasTest && !viewer.visible
 
         Label {
             width: parent.width

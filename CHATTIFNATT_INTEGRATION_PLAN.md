@@ -1,12 +1,15 @@
 # Pling and Chattifnatt
 
-27 December 2026 · Build A on the Jolla · Launcher sign-in, draft preservation, sound, banner and Events preview confirmed
+27 December 2026 · Build B on the Jolla · A and B opened correctly with Pling running and after closing it
 
 ## What should happen on the Jolla
 
 1. **Start signed in.** After one successful setup, Pling signs in to Chattifnatt automatically on launch, checks immediately and resumes ten-second polling. Preserve manual checks, start and stop, quiet first sync, catch-up, native notifications and independent D2D controls.
 2. **Give the screen to the conversation.** After setup, opening Pling normally shows Chattifnatt. There is no address bar, tab strip or permanent Pling header. Use the existing chat picker and composer. Swipe to Pling’s settings and back without reloading the chat.
 3. **Open what the alert describes.** Tapping a banner or an individual entry in Events opens the original conversation, brings the exact message into view and briefly highlights it. This works from another chat, from the cover and after closing Pling. A new message alone never switches conversations.
+4. **Make the cover useful.** Show how many chats have unread messages, the last successful check and the last incoming message detected by Pling. Keep names and message contents off the cover. Show when checks are paused or retrying and when sign-in is needed.
+
+**Keep ordinary Chattifnatt working.** Browser users must retain the existing sign-in, chat navigation, notifications, sounds, read behaviour and message features. Keep the Pling viewer changes opt-in and test both modes before any Relay rollout.
 
 **Example.** A friend posts photo 481 in the walking group. You send 482 in another chat before Pling checks. The notification says who posted the photo and where. Its destination is always 481, even if you open it tomorrow after another 60 posts.
 
@@ -116,12 +119,25 @@ The revised settings page saves the D2D address on focus loss. The viewer now as
 - [ ] Switch chats, type with the keyboard visible and send a test photo. Check portrait and landscape.
 - [ ] Verify manual checks, start, stop, test notification and D2D. Keep this build’s test scope to viewer and existing Pling behaviour.
 
-### 2 · Jolla build B — notification activation
+### 2 · Jolla build B — cover and notification activation
 
-Register the activation handler in `src/harbour-pling.cpp` before the viewer loads. Configure the launcher in `harbour-pling.desktop`. Keep the existing app identity during the trial. Use two labelled local test destinations to isolate Sailfish behaviour from server changes.
+Build A is saved locally at `checkpoint/pling-viewer-a` (`b21d76f`). Build B is RPM `0.1-3`. Its new actions apply only to **Send A** and **Send B**. Real chat alerts still use the existing sender and preview. No server update is required.
 
-- [ ] Publish A, then B. Open A first while Pling is running, covered and closed, using fresh entries for each trial. Test the banner and Events separately.
+The launcher and notification startup use the existing Sailjail identity and permissions. In Qt Creator, reload `harbour-pling.pro` if asked, run qmake once and use the working Debug configuration and ordinary Run. Close the app and reopen it from the Jolla launcher for the device trial.
+
+1. Swipe left to **Pling settings**. Under **Notifications**, press **Send A**, then **Send B**. Let both banners pass. These are local notifications and do not send anything to a chat.
+2. Minimise Pling. Open the individual **Pling test A** entry in Events. Compare its four-character code with the result in Pling. Expect **A** and one test tap. Use **Back to Pling**, then open B. Its own code should appear and the count should increase by one.
+3. Use a fresh pair, close Pling completely without signing out, then open A from Events. A should appear before any conversation, with a fresh count of one. B should still work. Check the draft separately while Pling is running.
+4. Tap a fresh banner while Pling is running. Dismiss another without tapping it. A group header may bring the app forward without selecting an entry.
+
+- [x] Drew confirmed that the first **A** notification opened its test destination on the Jolla with build B (`0.1-3`).
+- [x] Drew confirmed that the existing **B** notification also opened its test destination after A.
+- [x] Drew confirmed both A and B could launch Pling from closed. This covers alerts already published to Events. Pling still needs to be running to discover new messages.
+- [ ] Test a fresh banner separately while Pling is running.
 - [ ] Verify the right ID arrives once, only one window opens, and dismissing a notification never opens a conversation.
+- [ ] With an unsent draft, open a test entry, return to Pling and verify the draft and attached settings still work.
+- [ ] While covered, receive two real messages in one previously read chat. Expect one unread chat. Read it and check the next successful poll. A test alert must leave the count and **Received** time alone.
+- [ ] Check the cover's **Checked** time, pause and restart polling, and check retry behaviour after a connection loss. No sender, preview or account details should appear on the cover.
 
 ### 3 · Chattifnatt — message links and embedded mode
 
@@ -129,6 +145,8 @@ Extend `app/db.py` at `get_latest_message_state_for_user` and the history querie
 
 If build A confirms separate sessions, coordinate viewer sign-in through `app/auth.py` and `app/main.py`. Test expired and mismatched accounts without changing ordinary browser login.
 
+- [ ] Compare an ordinary browser against the pre-change baseline with synthetic data. Check login and logout, chat switching and `masterchatt`, history, scrolling, replies, likes, photos, calendar discussions and read markers.
+- [ ] Check browser sound, notification prompts, push registration and delivery with Pling running and closed. Scope any suppression to the embedded viewer. Verify the default poll response still works with an already open browser tab and the previous Pling.
 - [ ] With synthetic data, check the photo example, two chats, more than 40 later posts, an event discussion, expired login, lost membership, deletion and ordinary browser behaviour.
 - [ ] Verify independent read markers before and after each tap. Check compatibility with the earlier Pling before releasing the server changes.
 

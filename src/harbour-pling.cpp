@@ -36,31 +36,69 @@ FILE & CONTEXT RULE:
 
 #include <QGuiApplication>
 #include <QQmlContext>
+#include <QQuickItem>
 #include <QQuickView>
 #include <QScopedPointer>
+#include <QTimer>
 
 #include <sailfishapp.h>
 
 #include "chatchecker.h"
 #include "d2dsource.h"
+#include "notificationactivation.h"
 #include "pollingcoordinator.h"
 
 int main(int argc, char *argv[])
 {
     QScopedPointer<QGuiApplication> app(SailfishApp::application(argc, argv));
+    const bool dbusLaunch = app->arguments().contains("--notification");
+    NotificationActivation activation;
+    const auto startup = activation.registerReceiver();
+    if (startup == NotificationActivation::Forwarded)
+        return 0;
+    if (dbusLaunch && startup == NotificationActivation::Unavailable)
+        return 1;
+
     ChatChecker chatChecker;
     D2DSource d2dSource;
     PollingCoordinator pollingCoordinator(&chatChecker, &d2dSource);
     QScopedPointer<QQuickView> view(SailfishApp::createView());
     view->rootContext()->setContextProperty("chatChecker", &chatChecker);
     view->rootContext()->setContextProperty("d2dSource", &d2dSource);
+    view->rootContext()->setContextProperty("notificationActivation", &activation);
     view->rootContext()->setContextProperty("pollingCoordinator", &pollingCoordinator);
 
     view->setSource(SailfishApp::pathToMainQml());
     if (view->status() == QQuickView::Error)
         return 1;
-    view->show();
-    pollingCoordinator.startSession();
+    bool started = false;
+    const auto start = [&]() {
+        if (started)
+            return;
+        started = true;
+        view->show();
+        pollingCoordinator.startSession();
+    };
+    const auto foreground = [&]() {
+        start();
+        if (!QMetaObject::invokeMethod(view->rootObject(), "activate"))
+            view->requestActivate();
+    };
+    QObject::connect(&activation, &NotificationActivation::foregroundRequested,
+                     view.data(), foreground);
+
+    // The D-Bus call may arrive during QML startup. Leave a cold launch hidden
+    // until the destination is known, and let an unused activation expire.
+    if (activation.activationRequested()) {
+        foreground();
+    } else if (!dbusLaunch) {
+        start();
+    } else {
+        QTimer::singleShot(15000, view.data(), [&started]() {
+            if (!started)
+                QCoreApplication::quit();
+        });
+    }
 
     return app->exec();
 }

@@ -32,8 +32,10 @@ FILE & CONTEXT RULE:
 #include "chatchecker.h"
 #include "chatcredentials.h"
 
+#include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QLocale>
 #include <QNetworkCookie>
 #include <QNetworkCookieJar>
 #include <QNetworkReply>
@@ -94,6 +96,38 @@ bool temporaryFailure(int status, QNetworkReply *reply)
 {
     return status == 408 || status == 429 || status >= 500
             || (status == 0 && reply->error() != QNetworkReply::SslHandshakeFailedError);
+}
+
+// Relay supplies read state per conversation, independent of the alert cursor.
+// A missing or incomplete list cannot establish that everything has been read.
+int countUnreadChats(const QJsonArray &chats)
+{
+    int count = 0;
+    bool hasChats = false;
+    for (const QJsonValue &item : chats) {
+        const QJsonObject chat = item.toObject();
+        const QString slug = chat.value("slug").toString();
+        if (slug.isEmpty())
+            return -1;
+        if (slug == "masterchatt")
+            continue;
+        const QJsonValue unread = chat.value("has_unread");
+        const int flag = unread.isBool() ? int(unread.toBool()) : unread.toInt(-1);
+        if (flag != 0 && flag != 1)
+            return -1;
+        hasChats = true;
+        count += flag;
+    }
+    return hasChats ? count : -1;
+}
+
+QString activityTime(const QDateTime &when)
+{
+    if (!when.isValid())
+        return QString();
+    if (when.date() != QDate::currentDate())
+        return QLocale().toString(when.date(), "d MMM");
+    return QLocale().toString(when.time(), QLocale::ShortFormat);
 }
 
 }
@@ -176,6 +210,25 @@ ChatChecker::ChatChecker(QObject *parent)
     connect(m_credentials, &ChatCredentials::removeFailed, this, [this]() {
         setCredentialStatus(tr("Unable to remove a previous entry from Sailfish Secrets"));
     });
+}
+
+QString ChatChecker::lastCheckTime() const
+{
+    return activityTime(m_lastCheck);
+}
+
+QString ChatChecker::lastIncomingTime() const
+{
+    return activityTime(m_lastIncoming);
+}
+
+void ChatChecker::clearActivity()
+{
+    m_retrySeconds = 0;
+    m_unreadChats = -1;
+    m_lastCheck = QDateTime();
+    m_lastIncoming = QDateTime();
+    emit activityChanged();
 }
 
 void ChatChecker::setStatus(const QString &value)
@@ -393,6 +446,7 @@ void ChatChecker::finishLogin()
 {
     m_pendingPassword.clear();
     m_retrySeconds = 0;
+    emit activityChanged();
     setLoggedIn(true);
     poll();
 }
@@ -402,7 +456,7 @@ void ChatChecker::requireSignIn(const QString &message)
     m_pendingPassword.clear();
     m_sessionActive = false;
     m_renewing = false;
-    m_retrySeconds = 0;
+    clearActivity();
     m_network.setCookieJar(new QNetworkCookieJar(&m_network));
     viewerNeedsLogin();
     m_settings.setValue("autoLogin", false);
@@ -419,6 +473,7 @@ void ChatChecker::retryLater(const QString &message)
 {
     m_retrySeconds = m_retrySeconds == 0 ? 10 : qMin(300, m_retrySeconds * 2);
     m_retryClock.start();
+    emit activityChanged();
     setStatus(tr("%1. Retry after %2 seconds.").arg(message).arg(m_retrySeconds));
     setBusy(false);
 }
@@ -436,7 +491,7 @@ void ChatChecker::resetSession()
     m_settings.remove("secretId");
     m_settings.remove("password");
     m_settings.sync();
-    m_retrySeconds = 0;
+    clearActivity();
     m_renewing = false;
     setLoggedIn(false);
     setCredentialStatus(m_settings.status() == QSettings::NoError
@@ -518,12 +573,15 @@ void ChatChecker::handlePollReply(QNetworkReply *reply)
 
     m_renewing = false;
     m_retrySeconds = 0;
+    m_lastCheck = QDateTime::currentDateTime();
+    m_unreadChats = countUnreadChats(obj.value("chats").toArray());
     if (!m_hasPosition) {
         setLastSeenId(latest);
         setStatus(tr("Baseline set to %1").arg(latest));
     } else if (latest > m_lastSeenId) {
         setLastSeenId(latest);
         if (obj.value("has_unseen_from_others").toBool()) {
+            m_lastIncoming = m_lastCheck;
             const QString sender = obj.value("latest_other_sender").toString();
             const QString preview = obj.value("latest_other_preview").toString();
             QString body = sender;
@@ -537,5 +595,6 @@ void ChatChecker::handlePollReply(QNetworkReply *reply)
     } else {
         setStatus(tr("No new messages"));
     }
+    emit activityChanged();
     setBusy(false);
 }
