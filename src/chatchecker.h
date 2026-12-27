@@ -32,20 +32,24 @@ FILE & CONTEXT RULE:
 #ifndef CHATCHECKER_H
 #define CHATCHECKER_H
 
+#include <QElapsedTimer>
 #include <QObject>
 #include <QNetworkAccessManager>
+#include <QSettings>
+#include <QUrl>
 
 class QNetworkReply;
-class QNetworkCookieJar;
+class ChatCredentials;
 
 class ChatChecker : public QObject
 {
     Q_OBJECT
 
-    Q_PROPERTY(QString baseUrl READ baseUrl WRITE setBaseUrl NOTIFY baseUrlChanged)
-    Q_PROPERTY(QString user READ user WRITE setUser NOTIFY userChanged)
-    Q_PROPERTY(QString password READ password WRITE setPassword NOTIFY passwordChanged)
-    Q_PROPERTY(QString chat READ chat WRITE setChat NOTIFY chatChanged)
+    Q_PROPERTY(QString baseUrl READ baseUrl NOTIFY accountChanged)
+    Q_PROPERTY(QString user READ user NOTIFY accountChanged)
+    Q_PROPERTY(QString credentialStatus READ credentialStatus NOTIFY credentialStatusChanged)
+    Q_PROPERTY(bool sessionActive READ sessionActive NOTIFY sessionChanged)
+    Q_PROPERTY(bool canForget READ canForget NOTIFY sessionChanged)
     Q_PROPERTY(int lastSeenId READ lastSeenId NOTIFY lastSeenIdChanged)
     Q_PROPERTY(QString status READ status NOTIFY statusChanged)
     Q_PROPERTY(bool loggedIn READ loggedIn NOTIFY loggedInChanged)
@@ -54,63 +58,73 @@ class ChatChecker : public QObject
 public:
     explicit ChatChecker(QObject *parent = nullptr);
 
-    QString baseUrl() const;
-    void setBaseUrl(const QString &value);
+    QString baseUrl() const { return m_baseUrl; }
+    QString user() const { return m_user; }
+    QString credentialStatus() const { return m_credentialStatus; }
+    bool sessionActive() const { return m_sessionActive; }
+    bool canForget() const;
+    int lastSeenId() const { return m_lastSeenId; }
+    QString status() const { return m_status; }
+    bool loggedIn() const { return m_loggedIn; }
+    bool busy() const { return m_busy; }
 
-    QString user() const;
-    void setUser(const QString &value);
-
-    QString password() const;
-    void setPassword(const QString &value);
-
-    QString chat() const;
-    void setChat(const QString &value);
-
-    int lastSeenId() const;
-    QString status() const;
-    bool loggedIn() const;
-    bool busy() const;
-
-    Q_INVOKABLE void login();
+    void startSession();
+    void checkWhenDue();
+    bool signIn(const QString &server, const QString &user, const QString &password);
     Q_INVOKABLE void checkNow();
-    Q_INVOKABLE void loginAndCheckNow();
     Q_INVOKABLE void resetSession();
+    Q_INVOKABLE bool isChatUrl(const QUrl &url) const;
+    Q_INVOKABLE QString viewerStartUrl() const;
+    Q_INVOKABLE void viewerOpened();
+    Q_INVOKABLE void viewerNeedsLogin();
 
 signals:
-    void baseUrlChanged();
-    void userChanged();
-    void passwordChanged();
-    void chatChanged();
-
+    void accountChanged();
+    void credentialStatusChanged();
+    void sessionChanged();
+    void sessionEnded();
     void lastSeenIdChanged();
     void statusChanged();
     void loggedInChanged();
     void busyChanged();
 
     void notifyRequested(const QString &summaryText, const QString &bodyText);
-    void loginSucceeded();
-
 private:
     void setStatus(const QString &value);
+    void setCredentialStatus(const QString &value);
     void setLoggedIn(bool value);
     void setBusy(bool value);
+    void loadPosition(bool upgrade = false);
+    bool matchesStoredAccount() const;
     void setLastSeenId(int value);
-
-    void handleLoginReply(QNetworkReply *reply, bool thenCheck);
+    void beginLogin();
+    void postLogin(const QString &password);
+    void handleLoginReply(QNetworkReply *reply);
+    void finishLogin();
+    void requireSignIn(const QString &message);
+    void retryLater(const QString &message);
+    void poll();
     void handlePollReply(QNetworkReply *reply);
 
-private:
+    QSettings m_settings;
+    ChatCredentials *m_credentials;
     QNetworkAccessManager m_network;
-    QNetworkCookieJar *m_cookieJar;
 
     QString m_baseUrl;
     QString m_user;
-    QString m_password;
-    QString m_chat;
-    int m_lastSeenId;
+    QString m_pendingPassword;
+    QString m_positionKey;
+    int m_lastSeenId = 0;
+    bool m_hasPosition = false;
     QString m_status;
-    bool m_loggedIn;
-    bool m_busy;
+    QString m_credentialStatus;
+    // Includes retrying a first sign-in and renewing an expired session.
+    bool m_sessionActive = false;
+    bool m_loggedIn = false;
+    bool m_busy = false;
+    bool m_renewing = false;
+    QElapsedTimer m_retryClock;
+    int m_retrySeconds = 0;
 };
 
 #endif // CHATCHECKER_H

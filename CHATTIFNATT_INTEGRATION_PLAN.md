@@ -1,6 +1,6 @@
 # Pling and Chattifnatt
 
-Planning draft · 27 December 2026 · No implementation or device testing yet
+27 December 2026 · Build A on the Jolla · Launcher sign-in, draft preservation, sound, banner and Events preview confirmed
 
 ## What should happen on the Jolla
 
@@ -14,7 +14,7 @@ Planning draft · 27 December 2026 · No implementation or device testing yet
 
 ## What needs to change
 
-| What the current code does | Why it matters |
+| Starting point before build A | Why it matters |
 |---|---|
 | `src/chatchecker.cpp` restores the password from ordinary settings, creates an empty cookie jar and starts signed out. `src/pollingcoordinator.cpp` starts the timer after login. | Launching the current app leaves chat polling waiting for sign-in. |
 | `app/db.py` selects the highest ID and newest incoming preview separately. `app/main.py` sends the preview without its ID or source chat. | The highest ID in the example is 482. No client can reliably infer 481 from the sender or photo label. |
@@ -73,7 +73,7 @@ Drew builds and deploys each Jolla version through Qt Creator and reports what h
 
 The local Pling checkout includes changes beyond commit `4c6ecf6`. Preserve the working source, including the untracked D2D and coordinator files. Exclude personal IDE settings. Use Chattifnatt baseline `97dd333` for development and preserve Relay’s private settings.
 
-- [ ] Confirm a known working Pling revision and a rollback point before editing.
+- [x] Preserved the pre-edit Pling source on local branch `baseline/pling-2026-12-27` at `c8eeaa3`. The snapshot includes the D2D and coordinator files and omits personal Qt Creator settings. It matches the source before editing. Its behaviour on the Jolla has not been reverified.
 
 ### 1 · Jolla build A — automatic sign-in, viewer and settings
 
@@ -83,10 +83,38 @@ Add a [WebViewPage with a WebView](https://sailfishos.org/develop/docs/sailfish-
 
 List new files in `harbour-pling.pro`, declare dependencies in `rpm/harbour-pling.spec` and add the [WebView permission](https://github.com/sailfishos/sailjail-permissions) in `harbour-pling.desktop`. Verify version-specific packaging and photo picker access on the Jolla.
 
-- [ ] After initial setup, close and relaunch Pling. Verify a new message produces a ping without choosing Login or opening the viewer. Repeat with connectivity delayed. Do not change Situations.
+**First Jolla run** · RPM version `0.1-2` · Sailfish OS 5.2.0.23
+
+Drew built and deployed the local build A changes with the 5.1.0.11 aarch64 kit. Pling reached the viewer, which requires native sign-in. The phone rejected the D2D field's `onEditingFinished` handler in `qml/pages/FirstPage.qml` and both calls to `load(url)` in `qml/pages/ChatPage.qml`. The chat timed out and settings could not open.
+
+**Jolla retest with the two QML changes** · Same RPM version
+
+The revised settings page saves the D2D address on focus loss. The viewer now assigns `WebView.url` on first open and on an explicit retry. The original QML errors were absent from the new launch log.
+
+- The viewer displayed a separate Chattifnatt login form. After the password prompt was dismissed, the conversation appeared briefly. Qt Creator reported a process crash at 16:53:17. The cause is still open. The earlier exit at 16:48:18 belonged to the previous run.
+- On the next ordinary Run, Pling opened the conversation immediately without asking for credentials. The cover showed **Checking chats**. That confirms the native signed-in flag and active timer.
+- Pling settings confirmed that Sailfish Secrets stored the sign-in. The last notification matched the test message in Events.
+- After a normal close, the first launch from the Jolla app drawer showed the expected Sailjail permission prompts. Chat then opened without a password prompt. Keep sandboxing enabled for ordinary and notification launches.
+
+**Test instructions**
+
+- Reload the project file from disk if Qt Creator prompts. The project already lists `src/pollingcoordinator.cpp` and `src/pollingcoordinator.h`. Look for `src/chatcredentials.cpp`, `src/chatcredentials.h` and `qml/pages/ChatPage.qml` as well. A Git badge and project membership are separate.
+- On the original server the old saved sign-in can migrate automatically. On a custom server, open **Pling settings** and sign in once. Check for **Sign-in saved in Sailfish Secrets**. If the warning says the old setting was retained, report that text without sharing any credentials.
+- Use **Open chat** or swipe right from settings. If the viewer asks, sign in with the same account. Swipe left from chat to return to settings. The pull-down menu contains the polling controls, test notification and chat reload.
+- Try reopening the app before testing logout. Record whether native polling resumes and whether the viewer asks again. The native session and viewer session are separate in this build. Use Chattifnatt's **Logout** to clear its web cookies. Native sign-out closes the viewer and forces a login form next time.
+- Keep an ear out for a second sound from the web page. Relay has not been changed. Exact message taps are reserved for the next stages.
+
+- [x] A test message sent from a different account produced a sound and a banner on the Jolla.
+- [x] Events showed one Pling notification with the correct sender and message preview.
+- [x] Unsent text survived a swipe from chat to Pling settings and back.
+- [x] Pling settings showed **Sign-in saved in Sailfish Secrets**.
+- [x] **Last notification** matched the test message in Events.
+- [x] After closing Pling without signing out, opening it from the Jolla launcher went straight to chat without another password request.
+- [ ] After relaunch, leave Pling on its cover and check that another incoming message produces a ping without restarting polling.
+- [ ] Test automatic sign-in with delayed connectivity. Leave Situations unchanged.
 - [ ] Confirm a rejected sign-in stops retrying and deliberate logout survives a relaunch. Check whether the viewer retains its own session on this Jolla.
 - [ ] Switch chats, type with the keyboard visible and send a test photo. Check portrait and landscape.
-- [ ] Swipe to settings and back with a draft. Verify manual checks, start, stop, test notification and D2D. Keep this build’s test scope to viewer and existing Pling behaviour.
+- [ ] Verify manual checks, start, stop, test notification and D2D. Keep this build’s test scope to viewer and existing Pling behaviour.
 
 ### 2 · Jolla build B — notification activation
 

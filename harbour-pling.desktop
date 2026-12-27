@@ -16,5 +16,5 @@ Name[de]=harbour-pling
 OrganizationName=org.myorg
 # ApplicationName does not have to be identical to Name
 ApplicationName=pling
-# Add the required permissions here
-Permissions=Internet
+# The chat composer can attach photos from the Sailfish image picker.
+Permissions=Internet;WebView;Secrets;Pictures

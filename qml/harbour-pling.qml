@@ -31,10 +31,68 @@ FILE & CONTEXT RULE:
 
 import QtQuick 2.0
 import Sailfish.Silica 1.0
+import Nemo.Notifications 1.0
 import "pages"
 
 ApplicationWindow {
-    initialPage: Component { FirstPage { } }
+    id: appWindow
+
+    initialPage: Component { ChatPage { plingWindow: appWindow } }
     cover: Qt.resolvedUrl("cover/CoverPage.qml")
-    allowedOrientations: defaultAllowedOrientations
+    allowedOrientations: Orientation.All
+
+    property string lastNotifyEvent: qsTr("None yet")
+
+    // Notifications outlive page changes. Neither page has to be visible to ping.
+    function publishNotification(source, eventId, summaryText, bodyText, targetUrl) {
+        var alert = notificationComponent.createObject(appWindow, {
+            "summary": summaryText,
+            "body": bodyText,
+            "targetUrl": targetUrl
+        })
+        if (alert) {
+            try {
+                alert.publish()
+                if (alert.replacesId > 0) {
+                    lastNotifyEvent = summaryText + " · " + bodyText
+                    pollingCoordinator.notificationPresented(source, eventId)
+                    return
+                }
+            } catch (error) {
+                // Report failure to the source without logging message contents.
+            }
+            alert.destroy()
+        }
+        lastNotifyEvent = qsTr("Could not publish notification")
+        pollingCoordinator.notificationPresentationFailed(source, eventId)
+    }
+
+    Component {
+        id: notificationComponent
+
+        Notification {
+            property string targetUrl: ""
+
+            appName: "Pling"
+            category: "x-nemo.messaging.im"
+            soundName: "message-new-instant"
+
+            onClicked: {
+                if (targetUrl.indexOf("https://") === 0)
+                    Qt.openUrlExternally(targetUrl)
+            }
+            onClosed: destroy()
+        }
+    }
+
+    Connections {
+        target: pollingCoordinator
+        onNotifyRequested: appWindow.publishNotification(source, eventId, summaryText,
+                                                          bodyText, targetUrl)
+    }
+
+    Connections {
+        target: chatChecker
+        onSessionEnded: appWindow.lastNotifyEvent = qsTr("None yet")
+    }
 }

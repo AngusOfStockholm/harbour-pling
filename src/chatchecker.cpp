@@ -30,6 +30,7 @@ FILE & CONTEXT RULE:
 */
 
 #include "chatchecker.h"
+#include "chatcredentials.h"
 
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -37,435 +38,504 @@ FILE & CONTEXT RULE:
 #include <QNetworkCookieJar>
 #include <QNetworkReply>
 #include <QNetworkRequest>
-#include <QSettings>
+#include <QTimer>
 #include <QUrl>
 #include <QUrlQuery>
 
 namespace {
 
-static const char *SETTINGS_GROUP = "ChatChecker";
-static const char *KEY_BASE_URL = "baseUrl";
-static const char *KEY_USER = "user";
-static const char *KEY_PASSWORD = "password";
-static const char *KEY_CHAT = "chat";
-static const char *KEY_LAST_SEEN_ID = "lastSeenId";
+const QString defaultServer = QStringLiteral("https://chat.dotdot.se");
 
-
-
-void saveBaseUrlSetting(const QString &value)
+QString serverOrigin(const QUrl &url)
 {
-    QSettings settings("harbour-pling", "harbour-pling");
-    settings.beginGroup(SETTINGS_GROUP);
-    settings.setValue(KEY_BASE_URL, value);
-    settings.endGroup();
+    if (!url.isValid() || url.scheme() != "https" || url.host().isEmpty()
+            || !url.userInfo().isEmpty() || url.port() == 0)
+        return QString();
+
+    QUrl origin;
+    origin.setScheme("https");
+    origin.setHost(url.host());
+    if (url.port(443) != 443)
+        origin.setPort(url.port());
+    return origin.toString(QUrl::FullyEncoded);
 }
 
-void saveUserSetting(const QString &value)
+QString configuredServer(const QString &input)
 {
-    QSettings settings("harbour-pling", "harbour-pling");
-    settings.beginGroup(SETTINGS_GROUP);
-    settings.setValue(KEY_USER, value);
-    settings.endGroup();
+    const QUrl url(input.trimmed(), QUrl::StrictMode);
+    if ((!url.path().isEmpty() && url.path() != "/") || url.hasQuery() || url.hasFragment())
+        return QString();
+    return serverOrigin(url);
 }
 
-void savePasswordSetting(const QString &value)
+QNetworkRequest requestFor(const QUrl &url)
 {
-    QSettings settings("harbour-pling", "harbour-pling");
-    settings.beginGroup(SETTINGS_GROUP);
-    settings.setValue(KEY_PASSWORD, value);
-    settings.endGroup();
+    QNetworkRequest request(url);
+    request.setAttribute(QNetworkRequest::CacheLoadControlAttribute,
+                         QNetworkRequest::AlwaysNetwork);
+    request.setAttribute(QNetworkRequest::CacheSaveControlAttribute, false);
+    // Relay's 303 is the end of native login. Following it would open and read chats.
+#if QT_VERSION >= QT_VERSION_CHECK(5, 9, 0)
+    request.setAttribute(QNetworkRequest::RedirectPolicyAttribute,
+                         QNetworkRequest::ManualRedirectPolicy);
+#endif
+    return request;
 }
 
-void saveChatSetting(const QString &value)
+void limitRequestTime(QNetworkReply *reply)
 {
-    QSettings settings("harbour-pling", "harbour-pling");
-    settings.beginGroup(SETTINGS_GROUP);
-    settings.setValue(KEY_CHAT, value);
-    settings.endGroup();
+    QTimer *timeout = new QTimer(reply);
+    timeout->setSingleShot(true);
+    QObject::connect(timeout, &QTimer::timeout, reply, &QNetworkReply::abort);
+    timeout->start(30000);
 }
 
-void saveLastSeenIdSetting(int value)
+bool temporaryFailure(int status, QNetworkReply *reply)
 {
-    QSettings settings("harbour-pling", "harbour-pling");
-    settings.beginGroup(SETTINGS_GROUP);
-    settings.setValue(KEY_LAST_SEEN_ID, value);
-    settings.endGroup();
+    return status == 408 || status == 429 || status >= 500
+            || (status == 0 && reply->error() != QNetworkReply::SslHandshakeFailedError);
 }
 
 }
 
 ChatChecker::ChatChecker(QObject *parent)
     : QObject(parent)
-    , m_cookieJar(new QNetworkCookieJar(this))
-    , m_baseUrl("https://chat.dotdot.se")
-    , m_lastSeenId(0)
-    , m_loggedIn(false)
-    , m_busy(false)
+    , m_settings("harbour-pling", "harbour-pling")
+    , m_credentials(new ChatCredentials(this))
 {
-    m_network.setCookieJar(m_cookieJar);
-    m_chat = "family";
-    m_status = "Ready";
+    m_settings.beginGroup("ChatChecker");
+    m_baseUrl = configuredServer(m_settings.value("baseUrl", defaultServer).toString());
+    m_user = m_settings.value("user").toString();
+    loadPosition(true);
+    // Older versions saved the server on every keystroke. Do not silently send
+    // that unbound password to a custom host. A manual sign-in can confirm it.
+    const bool legacy = m_baseUrl == defaultServer && !m_settings.value("password").toString().isEmpty();
+    const bool stored = !m_settings.value("secretId").toString().isEmpty();
+    m_sessionActive = !m_baseUrl.isEmpty() && !m_user.isEmpty()
+            && m_settings.value("autoLogin", legacy).toBool() && (legacy || stored);
+    m_status = m_sessionActive ? tr("Ready to sign in") : tr("Sign in required");
+    if (m_baseUrl.isEmpty())
+        m_status = tr("Check your HTTPS server address");
 
-    QSettings settings("harbour-pling", "harbour-pling");
-    settings.beginGroup(SETTINGS_GROUP);
-
-    m_baseUrl = settings.value(KEY_BASE_URL, m_baseUrl).toString();
-    m_user = settings.value(KEY_USER, m_user).toString();
-    m_password = settings.value(KEY_PASSWORD, m_password).toString();
-    m_chat = settings.value(KEY_CHAT, m_chat).toString();
-    m_lastSeenId = settings.value(KEY_LAST_SEEN_ID, m_lastSeenId).toInt();
-
-    settings.endGroup();
-
-}
-
-QString ChatChecker::baseUrl() const
-{
-    return m_baseUrl;
-}
-
-void ChatChecker::setBaseUrl(const QString &value)
-{
-    if (m_baseUrl == value)
-        return;
-
-    m_baseUrl = value;
-    saveBaseUrlSetting(m_baseUrl);
-    emit baseUrlChanged();
-}
-
-QString ChatChecker::user() const
-{
-    return m_user;
-}
-
-void ChatChecker::setUser(const QString &value)
-{
-    if (m_user == value)
-        return;
-
-    m_user = value;
-    saveUserSetting(m_user);
-    emit userChanged();
-}
-
-QString ChatChecker::password() const
-{
-    return m_password;
-}
-
-void ChatChecker::setPassword(const QString &value)
-{
-    if (m_password == value)
-        return;
-
-    m_password = value;
-    savePasswordSetting(m_password);
-    emit passwordChanged();
-}
-
-QString ChatChecker::chat() const
-{
-    return m_chat;
-}
-
-void ChatChecker::setChat(const QString &value)
-{
-    if (m_chat == value)
-        return;
-
-    m_chat = value;
-    saveChatSetting(m_chat);
-    emit chatChanged();
-}
-
-int ChatChecker::lastSeenId() const
-{
-    return m_lastSeenId;
-}
-
-QString ChatChecker::status() const
-{
-    return m_status;
-}
-
-bool ChatChecker::loggedIn() const
-{
-    return m_loggedIn;
-}
-
-bool ChatChecker::busy() const
-{
-    return m_busy;
+    connect(m_credentials, &ChatCredentials::loaded, this,
+            [this](const QString &server, const QString &user, const QString &password) {
+        if (!m_sessionActive) {
+            setBusy(false);
+            return;
+        }
+        if (server != m_baseUrl || user != m_user || password.isEmpty()) {
+            requireSignIn(tr("Saved account changed. Sign in again."));
+            return;
+        }
+        setCredentialStatus(tr("Sign-in saved in Sailfish Secrets"));
+        postLogin(password);
+    });
+    connect(m_credentials, &ChatCredentials::loadFailed, this, [this](bool retryable) {
+        if (!m_sessionActive)
+            setBusy(false);
+        else if (retryable)
+            retryLater(tr("Waiting for Sailfish Secrets"));
+        else
+            requireSignIn(tr("Cannot read saved sign-in. Sign in again."));
+    });
+    connect(m_credentials, &ChatCredentials::saved, this, [this](const QString &key) {
+        if (!m_sessionActive) {
+            m_credentials->remove(key);
+            setBusy(false);
+            return;
+        }
+        const QString previous = m_settings.value("secretId").toString();
+        // Change the account, its cursor and its credential together, only
+        // after successful authentication and encrypted storage verification.
+        m_settings.setValue("baseUrl", m_baseUrl);
+        m_settings.setValue("user", m_user);
+        m_settings.setValue("lastSeenId", m_lastSeenId);
+        m_settings.setValue("secretId", key);
+        m_settings.setValue("autoLogin", true);
+        m_settings.remove("password");
+        m_settings.sync();
+        if (m_settings.status() == QSettings::NoError) {
+            m_credentials->remove(previous);
+            setCredentialStatus(tr("Sign-in saved in Sailfish Secrets"));
+        } else {
+            setCredentialStatus(tr("Could not save sign-in settings"));
+        }
+        emit sessionChanged();
+        finishLogin();
+    });
+    connect(m_credentials, &ChatCredentials::saveFailed, this, [this]() {
+        if (!m_sessionActive) {
+            setBusy(false);
+            return;
+        }
+        setCredentialStatus(m_settings.contains("password")
+                ? tr("Sailfish Secrets unavailable. Previous password setting retained.")
+                : tr("Sign-in is for this session only. Sailfish Secrets unavailable."));
+        finishLogin();
+    });
+    connect(m_credentials, &ChatCredentials::removeFailed, this, [this]() {
+        setCredentialStatus(tr("Unable to remove a previous entry from Sailfish Secrets"));
+    });
 }
 
 void ChatChecker::setStatus(const QString &value)
 {
-    if (m_status == value)
-        return;
+    if (m_status != value) {
+        m_status = value;
+        emit statusChanged();
+    }
+}
 
-    m_status = value;
-    emit statusChanged();
+void ChatChecker::setCredentialStatus(const QString &value)
+{
+    if (m_credentialStatus != value) {
+        m_credentialStatus = value;
+        emit credentialStatusChanged();
+    }
 }
 
 void ChatChecker::setLoggedIn(bool value)
 {
-    if (m_loggedIn == value)
-        return;
-
-    m_loggedIn = value;
-    emit loggedInChanged();
+    if (m_loggedIn != value) {
+        m_loggedIn = value;
+        emit loggedInChanged();
+    }
 }
 
 void ChatChecker::setBusy(bool value)
 {
-    if (m_busy == value)
-        return;
+    if (m_busy != value) {
+        m_busy = value;
+        emit busyChanged();
+    }
+}
 
-    m_busy = value;
-    emit busyChanged();
+bool ChatChecker::isChatUrl(const QUrl &url) const
+{
+    return !m_baseUrl.isEmpty() && serverOrigin(url) == m_baseUrl;
+}
+
+QString ChatChecker::viewerStartUrl() const
+{
+    if (!m_loggedIn)
+        return QString();
+    // The WebView owns its own cookies. After logout or an account change,
+    // start at the login form even if the engine retained an older cookie.
+    const bool resume = m_settings.value("viewerAccount").toString() == m_positionKey;
+    return m_baseUrl + (resume ? "/" : "/login");
+}
+
+void ChatChecker::viewerOpened()
+{
+    if (m_loggedIn)
+        m_settings.setValue("viewerAccount", m_positionKey);
+}
+
+void ChatChecker::viewerNeedsLogin()
+{
+    m_settings.remove("viewerAccount");
+}
+
+bool ChatChecker::matchesStoredAccount() const
+{
+    return !m_user.isEmpty() && !m_baseUrl.isEmpty()
+            && m_settings.value("user").toString() == m_user
+            && configuredServer(m_settings.value("baseUrl", defaultServer).toString()) == m_baseUrl;
+}
+
+bool ChatChecker::canForget() const
+{
+    return m_settings.contains("secretId") || m_settings.contains("password");
+}
+
+void ChatChecker::loadPosition(bool upgrade)
+{
+    m_positionKey = "positions/" + QString::fromLatin1(
+            QUrl::toPercentEncoding(m_baseUrl + "/" + m_user));
+    // Migrate only the account that owned the old single cursor.
+    const int legacy = m_settings.value("lastSeenId", 0).toInt();
+    if (upgrade && legacy > 0 && matchesStoredAccount() && !m_settings.contains(m_positionKey))
+        m_settings.setValue(m_positionKey, legacy);
+
+    m_hasPosition = m_settings.contains(m_positionKey);
+    m_lastSeenId = m_settings.value(m_positionKey, 0).toInt();
+    emit lastSeenIdChanged();
 }
 
 void ChatChecker::setLastSeenId(int value)
 {
-    if (m_lastSeenId == value)
-        return;
-
+    m_hasPosition = true;
     m_lastSeenId = value;
-    saveLastSeenIdSetting(m_lastSeenId);
+    m_settings.setValue(m_positionKey, value);
+    if (matchesStoredAccount())
+        m_settings.setValue("lastSeenId", value);
     emit lastSeenIdChanged();
 }
 
-void ChatChecker::login()
+void ChatChecker::startSession()
 {
-    if (m_busy) {
-        setStatus("Busy");
+    if (!m_sessionActive || m_busy || m_loggedIn)
         return;
+    beginLogin();
+}
+
+bool ChatChecker::signIn(const QString &server, const QString &user, const QString &password)
+{
+    if (m_busy || m_sessionActive)
+        return false;
+    const QString origin = configuredServer(server);
+    if (origin.isEmpty()) {
+        setStatus(tr("Use an HTTPS server address without a path"));
+        return false;
+    }
+    if (user.trimmed().isEmpty() || password.isEmpty()) {
+        setStatus(tr("Enter a username and password"));
+        return false;
     }
 
-    if (m_user.isEmpty() || m_password.isEmpty()) {
-        setStatus("User and password are required");
-        return;
-    }
+    m_baseUrl = origin;
+    m_user = user.trimmed();
+    loadPosition();
+    m_settings.setValue("autoLogin", false);
+    viewerNeedsLogin();
+    setCredentialStatus(QString());
+    m_pendingPassword = password;
+    m_retrySeconds = 0;
+    m_renewing = false;
+    m_sessionActive = true;
+    emit accountChanged();
+    emit sessionChanged();
+    beginLogin();
+    return true;
+}
 
+void ChatChecker::beginLogin()
+{
     setBusy(true);
-    setStatus("Logging in...");
+    setStatus(tr("Signing in…"));
+    if (m_pendingPassword.isEmpty() && matchesStoredAccount()
+            && m_settings.value("autoLogin", true).toBool()) {
+        const QString key = m_settings.value("secretId").toString();
+        if (!key.isEmpty()) {
+            m_credentials->load(key);
+            return;
+        }
+        if (m_baseUrl == defaultServer)
+            m_pendingPassword = m_settings.value("password").toString();
+    }
+    if (!m_pendingPassword.isEmpty()) {
+        postLogin(m_pendingPassword);
+    } else {
+        requireSignIn(tr("Sign in required"));
+    }
+}
 
-    QUrl url(m_baseUrl + "/login");
-    QNetworkRequest request(url);
-    request.setHeader(QNetworkRequest::ContentTypeHeader,
-                      "application/x-www-form-urlencoded");
-
-    QUrlQuery form;
-    form.addQueryItem("user", m_user);
-    form.addQueryItem("password", m_password);
-
-    QNetworkReply *reply = m_network.post(request, form.toString(QUrl::FullyEncoded).toUtf8());
-
+void ChatChecker::postLogin(const QString &password)
+{
+    m_network.setCookieJar(new QNetworkCookieJar(&m_network));
+    QNetworkRequest request = requestFor(QUrl(m_baseUrl + "/login"));
+    request.setHeader(QNetworkRequest::ContentTypeHeader, "application/x-www-form-urlencoded");
+    const QByteArray form = "user=" + QUrl::toPercentEncoding(m_user)
+            + "&password=" + QUrl::toPercentEncoding(password);
+    QNetworkReply *reply = m_network.post(request, form);
+    limitRequestTime(reply);
     connect(reply, &QNetworkReply::finished, this, [this, reply]() {
-        handleLoginReply(reply, false);
+        reply->deleteLater();
+        handleLoginReply(reply);
     });
 }
 
-void ChatChecker::checkNow()
+void ChatChecker::handleLoginReply(QNetworkReply *reply)
 {
-    if (m_busy) {
-        setStatus("Busy");
+    if (!m_sessionActive) {
+        setBusy(false);
+        return;
+    }
+    const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+    if (status == 401 || status == 403) {
+        requireSignIn(tr("Sign-in rejected. Please check your credentials."));
+        return;
+    }
+    if (temporaryFailure(status, reply)) {
+        retryLater(tr("Cannot reach the chat server"));
+        return;
+    }
+    const QUrl location = reply->attribute(QNetworkRequest::RedirectionTargetAttribute).toUrl();
+    if (status != 303 || reply->error() != QNetworkReply::NoError
+            || location.isEmpty() || !isChatUrl(reply->url().resolved(location))) {
+        requireSignIn(tr("Unexpected sign-in response (%1)").arg(status));
         return;
     }
 
-    setBusy(true);
-    setStatus("Checking...");
+    bool authenticated = false;
+    bool sameUser = false;
+    const auto cookies = m_network.cookieJar()->cookiesForUrl(QUrl(m_baseUrl + "/poll"));
+    for (const QNetworkCookie &cookie : cookies) {
+        if (cookie.name() == "dotdot_auth")
+            authenticated = !cookie.value().isEmpty();
+        if (cookie.name() == "dotdot_user")
+            sameUser = cookie.value() == m_user.toUtf8();
+    }
+    if (!authenticated || !sameUser) {
+        requireSignIn(tr("Could not confirm the signed-in account"));
+        return;
+    }
 
-    QUrl url(m_baseUrl + "/poll");
-    QUrlQuery query;
-    query.addQueryItem("after_id", QString::number(m_lastSeenId));
-    url.setQuery(query);
+    if (m_pendingPassword.isEmpty()) {
+        finishLogin();
+        return;
+    }
 
-    QNetworkRequest request(url);
-    QNetworkReply *reply = m_network.get(request);
-
-    connect(reply, &QNetworkReply::finished, this, [this, reply]() {
-        handlePollReply(reply);
-    });
+    m_credentials->save(m_baseUrl, m_user, m_pendingPassword);
 }
 
-void ChatChecker::loginAndCheckNow()
+void ChatChecker::finishLogin()
 {
-    if (m_busy) {
-        setStatus("Busy");
-        return;
-    }
+    m_pendingPassword.clear();
+    m_retrySeconds = 0;
+    setLoggedIn(true);
+    poll();
+}
 
-    if (m_user.isEmpty() || m_password.isEmpty()) {
-        setStatus("User and password are required");
-        return;
-    }
+void ChatChecker::requireSignIn(const QString &message)
+{
+    m_pendingPassword.clear();
+    m_sessionActive = false;
+    m_renewing = false;
+    m_retrySeconds = 0;
+    m_network.setCookieJar(new QNetworkCookieJar(&m_network));
+    viewerNeedsLogin();
+    m_settings.setValue("autoLogin", false);
+    m_settings.sync();
+    setLoggedIn(false);
+    setCredentialStatus(QString());
+    setStatus(message);
+    setBusy(false);
+    emit sessionChanged();
+    emit sessionEnded();
+}
 
-    if (m_chat.isEmpty()) {
-        setStatus("Chat is required");
-        return;
-    }
-
-    setBusy(true);
-    setStatus("Logging in...");
-
-    QUrl url(m_baseUrl + "/login");
-    QNetworkRequest request(url);
-    request.setHeader(QNetworkRequest::ContentTypeHeader,
-                      "application/x-www-form-urlencoded");
-
-    QUrlQuery form;
-    form.addQueryItem("user", m_user);
-    form.addQueryItem("password", m_password);
-
-    QNetworkReply *reply = m_network.post(request, form.toString(QUrl::FullyEncoded).toUtf8());
-
-    connect(reply, &QNetworkReply::finished, this, [this, reply]() {
-        handleLoginReply(reply, true);
-    });
+void ChatChecker::retryLater(const QString &message)
+{
+    m_retrySeconds = m_retrySeconds == 0 ? 10 : qMin(300, m_retrySeconds * 2);
+    m_retryClock.start();
+    setStatus(tr("%1. Retry after %2 seconds.").arg(message).arg(m_retrySeconds));
+    setBusy(false);
 }
 
 void ChatChecker::resetSession()
 {
-    const QList<QNetworkCookie> currentCookies =
-            m_cookieJar->cookiesForUrl(QUrl(m_baseUrl));
-    QList<QNetworkCookie> clearedCookies = currentCookies;
-
-    for (QNetworkCookie &cookie : clearedCookies) {
-cookie.setExpirationDate(QDateTime::fromTime_t(0));
-    }
-
-    m_cookieJar->setCookiesFromUrl(clearedCookies, QUrl(m_baseUrl));
-
+    // A reply already in flight must not sign us back in or publish an alert.
+    // Keep busy until it finishes so it cannot be confused with a new login.
+    m_sessionActive = false;
+    m_pendingPassword.clear();
+    m_network.setCookieJar(new QNetworkCookieJar(&m_network));
+    const QString key = m_settings.value("secretId").toString();
+    viewerNeedsLogin();
+    m_settings.setValue("autoLogin", false);
+    m_settings.remove("secretId");
+    m_settings.remove("password");
+    m_settings.sync();
+    m_retrySeconds = 0;
+    m_renewing = false;
     setLoggedIn(false);
-    setLastSeenId(0);
-    setStatus("Session reset");
-
+    setCredentialStatus(m_settings.status() == QSettings::NoError
+            ? QString() : tr("Could not clear sign-in settings"));
+    setStatus(tr("Signed out"));
+    emit sessionChanged();
+    emit sessionEnded();
+    m_credentials->remove(key);
 }
 
-void ChatChecker::handleLoginReply(QNetworkReply *reply, bool thenCheck)
+void ChatChecker::checkWhenDue()
 {
-    const int statusCode =
-            reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
-    const QByteArray body = reply->readAll();
+    if (m_busy || (m_retrySeconds && m_retryClock.elapsed() < m_retrySeconds * 1000))
+        return;
+    if (m_sessionActive)
+        checkNow();
+}
 
-    if (reply->error() != QNetworkReply::NoError &&
-            statusCode != 303) {
-        setBusy(false);
-        setLoggedIn(false);
-        setStatus(QString("Login network error: %1").arg(reply->errorString()));
-        reply->deleteLater();
+void ChatChecker::checkNow()
+{
+    if (m_busy || !m_sessionActive)
+        return;
+    if (!m_loggedIn) {
+        beginLogin();
         return;
     }
+    setBusy(true);
+    poll();
+}
 
-    if (statusCode == 303) {
-        setLoggedIn(true);
-        setStatus("Login OK");
-        emit loginSucceeded();
-
+void ChatChecker::poll()
+{
+    setStatus(tr("Checking…"));
+    QUrl url(m_baseUrl + "/poll");
+    QUrlQuery query;
+    query.addQueryItem("after_id", QString::number(m_lastSeenId));
+    url.setQuery(query);
+    QNetworkReply *reply = m_network.get(requestFor(url));
+    limitRequestTime(reply);
+    connect(reply, &QNetworkReply::finished, this, [this, reply]() {
         reply->deleteLater();
-
-        if (thenCheck) {
-            setBusy(false);
-            checkNow();
-            return;
-        }
-
-        setBusy(false);
-        return;
-    }
-
-    if (statusCode == 403) {
-        setBusy(false);
-        setLoggedIn(false);
-        setStatus(QString("Login failed: %1").arg(QString::fromUtf8(body)));
-        reply->deleteLater();
-        return;
-    }
-
-    setBusy(false);
-    setLoggedIn(false);
-    setStatus(QString("Unexpected login response: %1").arg(statusCode));
-    reply->deleteLater();
+        handlePollReply(reply);
+    });
 }
 
 void ChatChecker::handlePollReply(QNetworkReply *reply)
 {
-    const int statusCode =
-            reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
-    const QByteArray body = reply->readAll();
-
-    if (reply->error() != QNetworkReply::NoError) {
+    if (!m_sessionActive) {
         setBusy(false);
-        setStatus(QString("Poll network error: %1").arg(reply->errorString()));
-        reply->deleteLater();
         return;
     }
-
-    if (statusCode == 403) {
-        setBusy(false);
+    const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+    if (status == 401 || status == 403) {
         setLoggedIn(false);
-        setStatus("Poll denied: not logged in");
-        reply->deleteLater();
-        return;
-    }
-
-    QJsonParseError parseError;
-    const QJsonDocument doc = QJsonDocument::fromJson(body, &parseError);
-
-    if (parseError.error != QJsonParseError::NoError || !doc.isObject()) {
-        setBusy(false);
-        setStatus(QString("Invalid JSON: %1").arg(parseError.errorString()));
-        reply->deleteLater();
-        return;
-    }
-
-    const QJsonObject obj = doc.object();
-    const int latestMessageId = obj.value("latest_message_id").toInt(-1);
-    const bool hasUnseenFromOthers = obj.value("has_unseen_from_others").toBool(false);
-    const QString latestOtherSender =
-            obj.value("latest_other_sender").toString();
-    const QString latestOtherPreview =
-            obj.value("latest_other_preview").toString();
-
-    if (latestMessageId < 0) {
-        setBusy(false);
-        setStatus("Missing latest_message_id");
-        reply->deleteLater();
-        return;
-    }
-
-    if (latestMessageId > m_lastSeenId) {
-        const int previousId = m_lastSeenId;
-        setLastSeenId(latestMessageId);
-
-        if (previousId > 0) {
-            if (hasUnseenFromOthers) {
-
-                QString notificationBody = "💬";
-
-                if (!latestOtherSender.isEmpty() && !latestOtherPreview.isEmpty()) {
-                    notificationBody = QString("%1: %2")
-                            .arg(latestOtherSender, latestOtherPreview);
-                } else if (!latestOtherSender.isEmpty()) {
-                    notificationBody = latestOtherSender;
-                } else if (!latestOtherPreview.isEmpty()) {
-                    notificationBody = latestOtherPreview;
-                }
-
-                emit notifyRequested("Pling", notificationBody);
-                setStatus("New message received");
-            } else {
-                setStatus("New message was your own");
-            }
+        if (!m_renewing && matchesStoredAccount() && canForget()
+                && m_settings.value("autoLogin", true).toBool()) {
+            m_renewing = true;
+            beginLogin();
         } else {
-            setStatus(QString("Baseline updated to %1").arg(latestMessageId));
+            requireSignIn(tr("Session expired. Please sign in again."));
+        }
+        return;
+    }
+
+    if (reply->error() != QNetworkReply::NoError || status != 200) {
+        retryLater(tr("Chat check failed (%1)").arg(status));
+        return;
+    }
+
+    QJsonParseError error;
+    const QJsonDocument doc = QJsonDocument::fromJson(reply->readAll(), &error);
+    const QJsonObject obj = doc.object();
+    const int latest = obj.value("latest_message_id").toInt(-1);
+    if (error.error != QJsonParseError::NoError || !doc.isObject() || latest < 0
+            || !obj.value("has_unseen_from_others").isBool()) {
+        retryLater(tr("Invalid chat response"));
+        return;
+    }
+
+    m_renewing = false;
+    m_retrySeconds = 0;
+    if (!m_hasPosition) {
+        setLastSeenId(latest);
+        setStatus(tr("Baseline set to %1").arg(latest));
+    } else if (latest > m_lastSeenId) {
+        setLastSeenId(latest);
+        if (obj.value("has_unseen_from_others").toBool()) {
+            const QString sender = obj.value("latest_other_sender").toString();
+            const QString preview = obj.value("latest_other_preview").toString();
+            QString body = sender;
+            if (!preview.isEmpty())
+                body += (body.isEmpty() ? QString() : QStringLiteral(": ")) + preview;
+            emit notifyRequested("Pling", body.isEmpty() ? tr("New message") : body);
+            setStatus(tr("New message received"));
+        } else {
+            setStatus(tr("No new messages from others"));
         }
     } else {
-        setStatus("No new messages");
+        setStatus(tr("No new messages"));
     }
-
     setBusy(false);
-    reply->deleteLater();
 }

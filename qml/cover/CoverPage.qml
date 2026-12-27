@@ -2,21 +2,25 @@ import QtQuick 2.0
 import Sailfish.Silica 1.0
 
 CoverBackground {
-    Label {
-        id: label
+    Column {
         anchors.centerIn: parent
-        text: qsTr("My Cover")
-    }
+        width: parent.width - 2 * Theme.paddingSmall
+        spacing: Theme.paddingMedium
 
-    CoverActionList {
-        id: coverAction
-
-        CoverAction {
-            iconSource: "image://theme/icon-cover-next"
+        Label {
+            width: parent.width
+            text: qsTr("Pling")
+            horizontalAlignment: Text.AlignHCenter
+            font.pixelSize: Theme.fontSizeLarge
         }
-
-        CoverAction {
-            iconSource: "image://theme/icon-cover-pause"
+        Label {
+            width: parent.width
+            horizontalAlignment: Text.AlignHCenter
+            font.pixelSize: Theme.fontSizeSmall
+            wrapMode: Text.Wrap
+            text: !chatChecker.sessionActive ? qsTr("Signed out")
+                : !pollingCoordinator.pollingActive ? qsTr("Polling stopped")
+                : chatChecker.loggedIn ? qsTr("Checking chats") : qsTr("Signing in…")
         }
     }
 }

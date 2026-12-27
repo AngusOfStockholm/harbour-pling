@@ -2,45 +2,47 @@
 
 ## Purpose
 
-harbour-pling is a native Sailfish OS notifier for meaningful activity from services on Relay. Relay and each service's database are authoritative. The app consumes authenticated machine APIs; it must not scrape rendered pages or reconstruct server-side conversation state.
+harbour-pling presents Chattifnatt in a Sailfish WebView and posts native notifications for chat and D2D activity on Relay. Relay owns conversation state. The notification sources use authenticated APIs and never scrape rendered pages.
 
 ## Current structure
 
-- `src/harbour-pling.cpp` creates the Sailfish application and exposes the chat source, D2D source, and polling coordinator to QML.
-- `ChatChecker` owns the existing chat settings, cookie authentication, polling request/response interpretation, and chat cursor.
-- `D2DSource` owns D2D configuration, bearer-authenticated feed parsing, page handling, and its independent opaque cursor.
-- `PollingCoordinator` owns the single foreground timer and forwards normalized notification requests from both sources.
-- `qml/pages/FirstPage.qml` provides configuration/status UI and centrally creates `Nemo.Notifications` notification objects.
-- `QSettings("harbour-pling", "harbour-pling")`, group `ChatChecker`, stores configuration and the chat `lastSeenId` cursor.
+- `src/harbour-pling.cpp` exposes the two sources and coordinator to QML, then requests startup sign-in after the window has loaded. Situations handles phone startup.
+- `src/chatchecker.cpp` owns the native session, authentication, retries, interpretation of chat responses and a poll position for each HTTPS server and username pair.
+- `src/chatcredentials.cpp` writes an owner-only device-lock secret containing the server, account and password. It reads the new entry back before telling the caller to replace an older one. The saved password is never exposed to QML.
+- `src/d2dsource.cpp` owns D2D configuration, bearer authentication, feed parsing, page handling and its independent opaque cursor.
+- `src/pollingcoordinator.cpp` owns the single repeating poll timer and forwards notifications from both sources. A retry delay for chat leaves D2D running.
+- `qml/harbour-pling.qml` owns the notification objects. The attached settings page does not have to be open to publish an alert.
+- `qml/pages/ChatPage.qml` creates the WebView when signed in and active. Normal trips to `qml/pages/FirstPage.qml` for settings or to the cover preserve the viewer. Reloading can discard a draft and has an undo interval.
+- `harbour-pling.pro` lists the sources and QML pages. `rpm/harbour-pling.spec` lists build and runtime dependencies. `harbour-pling.desktop` retains the existing application identity and requests Internet, WebView, Secrets and Pictures access.
 
-The present Relay flow is:
+## Sign-in and polling in build A
 
-1. `POST {baseUrl}/login` sends URL-encoded `user` and `password`.
-2. A `303` response is treated as success; a memory-only `QNetworkCookieJar` supplies the session cookie to later requests.
-3. A foreground `QTimer` normally calls `GET {baseUrl}/poll?after_id={lastSeenId}` every ten seconds while logged in.
-4. The response supplies `latest_message_id`, `has_unseen_from_others`, and optional sender/preview fields.
-5. A higher message ID advances the persisted cursor. The first nonzero result establishes a baseline without notifying. Later activity notifies only when Relay reports unseen messages from others.
+1. The `ChatChecker` group of `QSettings("harbour-pling", "harbour-pling")` stores the confirmed server and username, a Sailfish Secrets identifier, the automatic sign-in preference, a WebView resume marker and poll positions. The previous positive `lastSeenId` carries over for the existing account.
+2. The old application saved edits to the server immediately. Automatic migration of its ordinary password setting is limited to the original HTTPS server. A custom server needs manual confirmation with a fresh password. After successful authentication and verified secret storage, Pling removes the old password setting. A failed transfer leaves it in place with a warning. A new password is never saved in ordinary settings.
+3. `POST {baseUrl}/login` sends form-encoded credentials. Pling checks the 303 redirect destination and the authentication and username cookies in its memory-only cookie jar. It does not follow the redirect to the conversation.
+4. Pling calls `GET {baseUrl}/poll?after_id={lastSeenId}` immediately and normally every ten seconds. Temporary errors back off to five minutes. A rejected poll allows one renewal with a remembered credential. Rejected sign-in disables automatic attempts until the user signs in again.
+5. The first successful result for a new account establishes a quiet baseline, even if `latest_message_id` is zero. A later higher ID advances the position. Pling requests an alert only if `has_unseen_from_others` is true. The server supplies the sender and preview.
+6. Signing out clears the credential reference, requests deletion of the secret, disables automatic sign-in, closes the viewer and clears its resume marker. A late native reply cannot restore the session. Positions remain available for catch-up. Signing out of chat leaves separately configured D2D polling alone.
 
-The notification path is:
+## Notification delivery
 
 ```text
 Relay JSON response
   -> source parses and applies source policy
   -> PollingCoordinator normalizes the request
-  -> FirstPage.qml Connections handler
+  -> qml/harbour-pling.qml Connections handler
   -> Nemo Notification.publish()
+  -> publication result returned to PollingCoordinator
 ```
 
 ## Current limitations
 
-- Polling is application-process/foreground polling, not a persistent background service. Catch-up starts when the app is running and authenticated again.
-- The cookie session and logged-in state do not survive process restart.
-- The current working tree persists the password through ordinary `QSettings`; this is configuration storage, not secure secret storage.
-- The `chat` setting still gates some operations, but the current `/poll` request does not send it.
-- The chat cursor remains an integer associated with the existing chat settings. Changing the chat endpoint/chat does not reset or migrate it.
-- The cursor is advanced before notification publication, favoring duplicate suppression but leaving a small notification-loss window on a crash.
-- The D2D bearer token is deliberately held in memory only because the project has no established secure-secret dependency. It must be re-entered after process restart.
-- Notification tap callbacks depend on the harbour-pling process still running; durable D-Bus activation is not implemented.
+- The OS can suspend polling. A closed process cannot receive fresh alerts. Catch-up starts when Pling is running and authenticated again.
+- The native session and WebView use separate cookie stores. The viewer can ask for its own login. Use the same username. The resume marker records a visit to the conversation, and cannot prove which account signed in. Clearing the marker forces the web login form next time. Native sign-out does not erase the engine's cookie database. Use Chattifnatt's Logout to clear its server cookies. A return to the web login page after viewing a conversation also signs Pling out, including when a web session expires.
+- The current server can still play a web sound in addition to the native ping. Suppressing that sound in the embedded viewer needs the server integration described in `CHATTIFNATT_INTEGRATION_PLAN.md`.
+- The chat cursor advances before publication. A crash or publication failure can still lose a chat alert. D2D receives its own publication result and retains its separate cursor.
+- The D2D bearer token is held only in memory and must be re-entered after process restart.
+- The current chat response has no exact destination. D2D links open externally while Pling is running. Durable notification activation and exact chat links are later stages.
 
 ## Direction for multiple sources
 

@@ -22,17 +22,19 @@ PollingCoordinator::PollingCoordinator(ChatChecker *chatSource,
     connect(m_d2dSource, &D2DSource::busyChanged,
             this, &PollingCoordinator::busyChanged);
 
-    connect(m_chatSource, &ChatChecker::loginSucceeded, this, [this]() {
-        startPolling();
+    connect(m_chatSource, &ChatChecker::sessionEnded, this, [this]() {
+        if (!m_d2dSource->canPoll())
+            stopPolling();
     });
-    connect(m_d2dSource, &D2DSource::tokenChanged, this, [this]() {
+    const auto updateD2DPolling = [this]() {
         if (m_d2dSource->canPoll())
             startPolling();
-    });
-    connect(m_d2dSource, &D2DSource::enabledChanged, this, [this]() {
-        if (m_d2dSource->canPoll())
-            startPolling();
-    });
+        else if (!m_chatSource->sessionActive())
+            stopPolling();
+    };
+    connect(m_d2dSource, &D2DSource::tokenChanged, this, updateD2DPolling);
+    connect(m_d2dSource, &D2DSource::enabledChanged, this, updateD2DPolling);
+    connect(m_d2dSource, &D2DSource::baseUrlChanged, this, updateD2DPolling);
 
     connect(m_chatSource, &ChatChecker::notifyRequested, this,
             [this](const QString &summary, const QString &body) {
@@ -56,12 +58,23 @@ bool PollingCoordinator::busy() const
     return m_chatSource->busy() || m_d2dSource->busy();
 }
 
-void PollingCoordinator::loginAndCheckNow()
+void PollingCoordinator::startSession()
 {
-    m_chatSource->loginAndCheckNow();
+    if (m_chatSource->sessionActive()) {
+        startPolling();
+        m_chatSource->startSession();
+    }
+}
 
+bool PollingCoordinator::signIn(const QString &server, const QString &user,
+                                const QString &password)
+{
+    if (!m_chatSource->signIn(server, user, password))
+        return false;
+    startPolling();
     if (m_d2dSource->canPoll() && !m_d2dSource->busy())
         m_d2dSource->checkNow();
+    return true;
 }
 
 void PollingCoordinator::checkNow()
@@ -75,7 +88,7 @@ void PollingCoordinator::checkNow()
 
 void PollingCoordinator::startPolling()
 {
-    if (m_pollTimer->isActive())
+    if (m_pollTimer->isActive() || (!m_chatSource->sessionActive() && !m_d2dSource->canPoll()))
         return;
 
     m_pollTimer->start();
@@ -107,10 +120,7 @@ void PollingCoordinator::notificationPresentationFailed(const QString &source,
 
 void PollingCoordinator::checkTimedSources()
 {
-    if (m_chatSource->loggedIn() && !m_chatSource->busy()
-            && !m_chatSource->chat().isEmpty()) {
-        m_chatSource->checkNow();
-    }
+    m_chatSource->checkWhenDue();
 
     if (m_d2dSource->canPoll() && !m_d2dSource->busy())
         m_d2dSource->checkNow();

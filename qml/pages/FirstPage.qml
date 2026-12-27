@@ -31,200 +31,170 @@ FILE & CONTEXT RULE:
 
 import QtQuick 2.0
 import Sailfish.Silica 1.0
-import Nemo.Notifications 1.0
 
 Page {
     id: page
-
-    property string lastNotifyEvent: "none"
+    property var plingWindow
+    property var chatPage
+    readonly property bool setup: !chatChecker.sessionActive
+    readonly property real labelWidth: width - 2 * Theme.horizontalPageMargin
 
     allowedOrientations: Orientation.All
 
-    function publishNotification(source, eventId, summaryText, bodyText, targetUrl) {
-        var notification = notificationComponent.createObject(page, {
-            "summary": summaryText,
-            "body": bodyText,
-            "targetUrl": targetUrl
-        })
-
-        if (notification === null) {
-            page.lastNotifyEvent = "Failed to create notification"
-            pollingCoordinator.notificationPresentationFailed(source, eventId)
-            return
-        }
-
-        try {
-            notification.publish()
-        } catch (error) {
-            page.lastNotifyEvent = "Failed to publish notification"
-            pollingCoordinator.notificationPresentationFailed(source, eventId)
-            notification.destroy()
-            return
-        }
-
-        page.lastNotifyEvent = summaryText + " | " + bodyText
-        pollingCoordinator.notificationPresented(source, eventId)
-    }
-
-    Component {
-        id: notificationComponent
-
-        Notification {
-            property string targetUrl: ""
-
-            appName: "Pling"
-            category: "x-nemo.messaging.im"
-            soundName: "message-new-instant"
-
-            onClicked: {
-                if (targetUrl.indexOf("https://") === 0)
-                    Qt.openUrlExternally(targetUrl)
-            }
-        }
-    }
-
-    Connections {
-        target: pollingCoordinator
-
-        onNotifyRequested: {
-            page.publishNotification(source, eventId, summaryText, bodyText, targetUrl)
-        }
-    }
+    RemorsePopup { id: remorse }
 
     SilicaFlickable {
         anchors.fill: parent
-        contentHeight: column.height
+        contentHeight: column.height + Theme.paddingLarge
 
         PullDownMenu {
             MenuItem {
-                text: qsTr("Login and check now")
-                onClicked: pollingCoordinator.loginAndCheckNow()
+                text: qsTr("Reset D2D cursor")
+                enabled: !d2dSource.busy
+                onClicked: d2dSource.resetCursor()
             }
-
+            MenuItem {
+                text: qsTr("Send test notification")
+                onClicked: page.plingWindow.publishNotification("test", "", qsTr("Pling"),
+                                                                qsTr("Manual test notification"), "")
+            }
+            MenuItem {
+                text: qsTr("Reload chat")
+                visible: chatChecker.loggedIn && page.chatPage.chatRequested
+                onClicked: remorse.execute(qsTr("Reload chat and discard draft"), function() {
+                    page.chatPage.reloadChat()
+                })
+            }
+            MenuItem {
+                text: pollingCoordinator.pollingActive ? qsTr("Stop polling") : qsTr("Start polling")
+                onClicked: {
+                    if (pollingCoordinator.pollingActive)
+                        pollingCoordinator.stopPolling()
+                    else
+                        pollingCoordinator.startPolling()
+                }
+            }
             MenuItem {
                 text: qsTr("Check now")
                 onClicked: pollingCoordinator.checkNow()
-            }
-
-            MenuItem {
-                text: qsTr("Start polling")
-                onClicked: pollingCoordinator.startPolling()
-            }
-
-            MenuItem {
-                text: qsTr("Stop polling")
-                onClicked: pollingCoordinator.stopPolling()
-            }
-
-            MenuItem {
-                text: qsTr("Login")
-                onClicked: chatChecker.login()
-            }
-
-            MenuItem {
-                text: qsTr("Send test notification")
-                onClicked: page.publishNotification("test", "", qsTr("Pling"),
-                                                    qsTr("Manual test notification"), "")
-            }
-
-            MenuItem {
-                text: qsTr("Reset session")
-                onClicked: chatChecker.resetSession()
-            }
-
-            MenuItem {
-                text: qsTr("Reset D2D cursor")
-                onClicked: d2dSource.resetCursor()
             }
         }
 
         Column {
             id: column
-
             width: page.width
-            spacing: Theme.paddingLarge
+            spacing: Theme.paddingMedium
 
-            PageHeader {
-                title: qsTr("Pling")
-            }
+            PageHeader { title: qsTr("Pling settings") }
 
             Label {
                 x: Theme.horizontalPageMargin
-                width: page.width - 2 * Theme.horizontalPageMargin
-                text: qsTr("Log in, then check one chat manually or with foreground polling.")
-                color: Theme.secondaryHighlightColor
+                width: page.labelWidth
+                text: page.setup ? qsTr("Sign in to check all your Chattifnatt conversations.")
+                                 : qsTr("%1 on %2").arg(chatChecker.user).arg(chatChecker.baseUrl)
+                textFormat: Text.PlainText
+                color: Theme.highlightColor
                 wrapMode: Text.Wrap
             }
 
             TextField {
                 id: baseUrlField
+                visible: page.setup
                 width: parent.width
-                label: qsTr("Base URL")
+                label: qsTr("HTTPS server")
+                placeholderText: label
                 text: chatChecker.baseUrl
-                onTextChanged: chatChecker.baseUrl = text
+                inputMethodHints: Qt.ImhUrlCharactersOnly
             }
-
             TextField {
                 id: userField
+                visible: page.setup
                 width: parent.width
-                label: qsTr("User")
+                label: qsTr("Username")
+                placeholderText: label
                 text: chatChecker.user
-                onTextChanged: chatChecker.user = text
+                inputMethodHints: Qt.ImhNoAutoUppercase | Qt.ImhNoPredictiveText
             }
-
             TextField {
                 id: passwordField
+                visible: page.setup
                 width: parent.width
                 label: qsTr("Password")
+                placeholderText: label
                 echoMode: TextInput.Password
-                text: chatChecker.password
-                onTextChanged: chatChecker.password = text
+                inputMethodHints: Qt.ImhSensitiveData | Qt.ImhNoAutoUppercase | Qt.ImhNoPredictiveText
             }
-
-            TextField {
-                id: chatField
-                width: parent.width
-                label: qsTr("Chat")
-                text: chatChecker.chat
-                onTextChanged: chatChecker.chat = text
+            Button {
+                anchors.horizontalCenter: parent.horizontalCenter
+                visible: page.setup
+                enabled: !chatChecker.busy
+                text: qsTr("Sign in and check")
+                onClicked: {
+                    if (pollingCoordinator.signIn(baseUrlField.text, userField.text, passwordField.text)) {
+                        passwordField.text = ""
+                        page.forceActiveFocus()
+                    }
+                }
             }
-
-            SectionHeader {
-                text: qsTr("State")
-            }
-
             Label {
                 x: Theme.horizontalPageMargin
-                width: page.width - 2 * Theme.horizontalPageMargin
-                text: qsTr("Logged in: %1").arg(chatChecker.loggedIn ? qsTr("yes") : qsTr("no"))
+                width: page.labelWidth
+                text: chatChecker.status
                 wrapMode: Text.Wrap
             }
-
             Label {
                 x: Theme.horizontalPageMargin
-                width: page.width - 2 * Theme.horizontalPageMargin
-                text: qsTr("Busy: %1").arg(pollingCoordinator.busy ? qsTr("yes") : qsTr("no"))
+                width: page.labelWidth
+                visible: text.length > 0
+                text: chatChecker.credentialStatus
+                color: Theme.secondaryColor
                 wrapMode: Text.Wrap
             }
-
+            Button {
+                anchors.horizontalCenter: parent.horizontalCenter
+                visible: chatChecker.loggedIn
+                text: qsTr("Open chat")
+                onClicked: pageStack.navigateBack()
+            }
             Label {
                 x: Theme.horizontalPageMargin
-                width: page.width - 2 * Theme.horizontalPageMargin
-                text: qsTr("Polling active: %1").arg(pollingCoordinator.pollingActive ? qsTr("yes") : qsTr("no"))
+                width: page.labelWidth
+                visible: chatChecker.loggedIn
+                text: qsTr("Swipe left from chat for settings. If Chattifnatt asks you to sign in, use the same account.")
+                color: Theme.secondaryColor
+                font.pixelSize: Theme.fontSizeSmall
                 wrapMode: Text.Wrap
             }
-
-            Label {
-                x: Theme.horizontalPageMargin
-                width: page.width - 2 * Theme.horizontalPageMargin
-                text: qsTr("Last seen id: %1").arg(chatChecker.lastSeenId)
-                wrapMode: Text.Wrap
+            Button {
+                anchors.horizontalCenter: parent.horizontalCenter
+                visible: chatChecker.sessionActive || chatChecker.canForget
+                text: chatChecker.loggedIn ? qsTr("Sign out") : qsTr("Forget sign-in")
+                onClicked: remorse.execute(qsTr("Signed out and forgot saved sign-in"), function() {
+                    passwordField.text = ""
+                    chatChecker.resetSession()
+                })
             }
 
+            SectionHeader { text: qsTr("Notifications") }
+
             Label {
                 x: Theme.horizontalPageMargin
-                width: page.width - 2 * Theme.horizontalPageMargin
-                text: qsTr("Status: %1").arg(chatChecker.status)
+                width: page.labelWidth
+                text: pollingCoordinator.pollingActive ? qsTr("Polling every 10 seconds")
+                                                       : qsTr("Polling stopped")
+                wrapMode: Text.Wrap
+            }
+            Label {
+                x: Theme.horizontalPageMargin
+                width: page.labelWidth
+                text: qsTr("Last message ID checked: %1").arg(chatChecker.lastSeenId)
+                wrapMode: Text.Wrap
+            }
+            Label {
+                x: Theme.horizontalPageMargin
+                width: page.labelWidth
+                text: qsTr("Last notification: %1").arg(page.plingWindow.lastNotifyEvent)
+                textFormat: Text.PlainText
                 wrapMode: Text.Wrap
             }
 
@@ -242,7 +212,11 @@ Page {
                 width: parent.width
                 label: qsTr("D2D Relay base URL")
                 text: d2dSource.baseUrl
-                onEditingFinished: d2dSource.baseUrl = text
+                EnterKey.onClicked: focus = false
+                onActiveFocusChanged: {
+                    if (!activeFocus && text !== d2dSource.baseUrl)
+                        d2dSource.baseUrl = text
+                }
             }
 
             TextField {
@@ -267,13 +241,7 @@ Page {
                 text: qsTr("D2D status: %1").arg(d2dSource.status)
                 wrapMode: Text.Wrap
             }
-
-            Label {
-                x: Theme.horizontalPageMargin
-                width: page.width - 2 * Theme.horizontalPageMargin
-                text: qsTr("Last notify event: %1").arg(page.lastNotifyEvent)
-                wrapMode: Text.Wrap
-            }
         }
+        VerticalScrollDecorator {}
     }
 }

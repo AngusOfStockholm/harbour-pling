@@ -1,20 +1,29 @@
 Name:       harbour-pling
 
-Summary:    My Sailfish OS Application
+Summary:    Chattifnatt viewer and native Pling notifications
 Version:    0.1
-Release:    1
+Release:    2
 License:    LICENSE
 URL:        http://example.org/
 Source0:    %{name}-%{version}.tar.bz2
 Requires:   sailfishsilica-qt5 >= 0.10.9
+Requires:   qml(Nemo.Notifications)
+Requires:   sailfish-components-webview-qt5
+Requires:   sailfish-components-webview-qt5-pickers
+Requires:   sailfish-components-webview-qt5-popups
+Requires:   sailfishsecretsdaemon
+Requires:   sailfishsecretsdaemon-secretsplugins-default
 BuildRequires:  pkgconfig(sailfishapp) >= 1.0.2
+BuildRequires:  pkgconfig(sailfishsecrets)
+BuildRequires:  pkgconfig(qt5embedwidget)
 BuildRequires:  pkgconfig(Qt5Core)
+BuildRequires:  pkgconfig(Qt5Network)
 BuildRequires:  pkgconfig(Qt5Qml)
 BuildRequires:  pkgconfig(Qt5Quick)
 BuildRequires:  desktop-file-utils
 
 %description
-Short description of my Sailfish OS Application
+View Chattifnatt conversations and receive native chat and D2D notifications.
 
 
 %prep
@@ -22,7 +31,7 @@ Short description of my Sailfish OS Application
 
 %build
 
-%qmake5 
+%qmake5
 
 %make_build
 

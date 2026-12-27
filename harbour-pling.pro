@@ -41,27 +41,34 @@
 # The name of your application
 TARGET = harbour-pling
 
-CONFIG += sailfishapp
+CONFIG += sailfishapp c++11
 QT += network
+PKGCONFIG += sailfishsecrets qt5embedwidget
+INCLUDEPATH += /usr/include/Sailfish
 
 SOURCES += src/harbour-pling.cpp \
     src/chatchecker.cpp \
+    src/chatcredentials.cpp \
     src/d2dsource.cpp \
     src/pollingcoordinator.cpp
 
 HEADERS += src/chatchecker.h \
+    src/chatcredentials.h \
     src/d2dsource.h \
     src/pollingcoordinator.h
 
 DISTFILES += qml/harbour-pling.qml \
     qml/cover/CoverPage.qml \
+    qml/pages/ChatPage.qml \
     qml/pages/FirstPage.qml \
     qml/pages/SecondPage.qml \
     rpm/harbour-pling.changes.in \
     rpm/harbour-pling.changes.run.in \
     rpm/harbour-pling.spec \
     translations/*.ts \
-    harbour-pling.desktop
+    harbour-pling.desktop \
+    HARBOUR_PLING_ARCHITECTURE.md \
+    CHATTIFNATT_INTEGRATION_PLAN.md
 
 SAILFISHAPP_ICONS = 86x86 108x108 128x128 172x172
 

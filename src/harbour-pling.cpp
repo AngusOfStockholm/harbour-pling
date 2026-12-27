@@ -48,17 +48,19 @@ FILE & CONTEXT RULE:
 int main(int argc, char *argv[])
 {
     QScopedPointer<QGuiApplication> app(SailfishApp::application(argc, argv));
-    QScopedPointer<QQuickView> view(SailfishApp::createView());
-
     ChatChecker chatChecker;
     D2DSource d2dSource;
     PollingCoordinator pollingCoordinator(&chatChecker, &d2dSource);
+    QScopedPointer<QQuickView> view(SailfishApp::createView());
     view->rootContext()->setContextProperty("chatChecker", &chatChecker);
     view->rootContext()->setContextProperty("d2dSource", &d2dSource);
     view->rootContext()->setContextProperty("pollingCoordinator", &pollingCoordinator);
 
     view->setSource(SailfishApp::pathToMainQml());
+    if (view->status() == QQuickView::Error)
+        return 1;
     view->show();
+    pollingCoordinator.startSession();
 
     return app->exec();
 }

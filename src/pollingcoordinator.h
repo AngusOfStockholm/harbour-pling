@@ -22,7 +22,9 @@ public:
     bool pollingActive() const;
     bool busy() const;
 
-    Q_INVOKABLE void loginAndCheckNow();
+    void startSession();
+    Q_INVOKABLE bool signIn(const QString &server, const QString &user,
+                            const QString &password);
     Q_INVOKABLE void checkNow();
     Q_INVOKABLE void startPolling();
     Q_INVOKABLE void stopPolling();
