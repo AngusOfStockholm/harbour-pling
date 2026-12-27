@@ -40,23 +40,54 @@ Page {
 
     allowedOrientations: Orientation.All
 
-    Notification {
-        id: runtimeNotification
-        appName: "Pling"
-        summary: "Pling"
-        body: ""
-        category: "x-nemo.messaging.im"
-        soundName: "message-new-instant"
+    function publishNotification(source, eventId, summaryText, bodyText, targetUrl) {
+        var notification = notificationComponent.createObject(page, {
+            "summary": summaryText,
+            "body": bodyText,
+            "targetUrl": targetUrl
+        })
+
+        if (notification === null) {
+            page.lastNotifyEvent = "Failed to create notification"
+            pollingCoordinator.notificationPresentationFailed(source, eventId)
+            return
+        }
+
+        try {
+            notification.publish()
+        } catch (error) {
+            page.lastNotifyEvent = "Failed to publish notification"
+            pollingCoordinator.notificationPresentationFailed(source, eventId)
+            notification.destroy()
+            return
+        }
+
+        page.lastNotifyEvent = summaryText + " | " + bodyText
+        pollingCoordinator.notificationPresented(source, eventId)
+    }
+
+    Component {
+        id: notificationComponent
+
+        Notification {
+            property string targetUrl: ""
+
+            appName: "Pling"
+            category: "x-nemo.messaging.im"
+            soundName: "message-new-instant"
+
+            onClicked: {
+                if (targetUrl.indexOf("https://") === 0)
+                    Qt.openUrlExternally(targetUrl)
+            }
+        }
     }
 
     Connections {
-        target: chatChecker
+        target: pollingCoordinator
 
         onNotifyRequested: {
-            page.lastNotifyEvent = summaryText + " | " + bodyText
-            runtimeNotification.summary = summaryText
-            runtimeNotification.body = bodyText
-            runtimeNotification.publish()
+            page.publishNotification(source, eventId, summaryText, bodyText, targetUrl)
         }
     }
 
@@ -67,22 +98,22 @@ Page {
         PullDownMenu {
             MenuItem {
                 text: qsTr("Login and check now")
-                onClicked: chatChecker.loginAndCheckNow()
+                onClicked: pollingCoordinator.loginAndCheckNow()
             }
 
             MenuItem {
                 text: qsTr("Check now")
-                onClicked: chatChecker.checkNow()
+                onClicked: pollingCoordinator.checkNow()
             }
 
             MenuItem {
                 text: qsTr("Start polling")
-                onClicked: chatChecker.startPolling()
+                onClicked: pollingCoordinator.startPolling()
             }
 
             MenuItem {
                 text: qsTr("Stop polling")
-                onClicked: chatChecker.stopPolling()
+                onClicked: pollingCoordinator.stopPolling()
             }
 
             MenuItem {
@@ -92,16 +123,18 @@ Page {
 
             MenuItem {
                 text: qsTr("Send test notification")
-                onClicked: {
-                    runtimeNotification.summary = qsTr("Pling")
-                    runtimeNotification.body = qsTr("Manual test notification")
-                    runtimeNotification.publish()
-                }
+                onClicked: page.publishNotification("test", "", qsTr("Pling"),
+                                                    qsTr("Manual test notification"), "")
             }
 
             MenuItem {
                 text: qsTr("Reset session")
                 onClicked: chatChecker.resetSession()
+            }
+
+            MenuItem {
+                text: qsTr("Reset D2D cursor")
+                onClicked: d2dSource.resetCursor()
             }
         }
 
@@ -170,14 +203,14 @@ Page {
             Label {
                 x: Theme.horizontalPageMargin
                 width: page.width - 2 * Theme.horizontalPageMargin
-                text: qsTr("Busy: %1").arg(chatChecker.busy ? qsTr("yes") : qsTr("no"))
+                text: qsTr("Busy: %1").arg(pollingCoordinator.busy ? qsTr("yes") : qsTr("no"))
                 wrapMode: Text.Wrap
             }
 
             Label {
                 x: Theme.horizontalPageMargin
                 width: page.width - 2 * Theme.horizontalPageMargin
-                text: qsTr("Polling active: %1").arg(chatChecker.pollingActive ? qsTr("yes") : qsTr("no"))
+                text: qsTr("Polling active: %1").arg(pollingCoordinator.pollingActive ? qsTr("yes") : qsTr("no"))
                 wrapMode: Text.Wrap
             }
 
@@ -194,6 +227,47 @@ Page {
                 text: qsTr("Status: %1").arg(chatChecker.status)
                 wrapMode: Text.Wrap
             }
+
+            SectionHeader {
+                text: qsTr("D2D")
+            }
+
+            TextSwitch {
+                text: qsTr("Enable D2D notifications")
+                checked: d2dSource.enabled
+                onCheckedChanged: d2dSource.enabled = checked
+            }
+
+            TextField {
+                width: parent.width
+                label: qsTr("D2D Relay base URL")
+                text: d2dSource.baseUrl
+                onEditingFinished: d2dSource.baseUrl = text
+            }
+
+            TextField {
+                width: parent.width
+                label: qsTr("D2D bearer token (not saved)")
+                echoMode: TextInput.Password
+                text: d2dSource.token
+                onTextChanged: d2dSource.token = text
+            }
+
+            Label {
+                x: Theme.horizontalPageMargin
+                width: page.width - 2 * Theme.horizontalPageMargin
+                text: qsTr("D2D cursor: %1").arg(d2dSource.cursor.length > 0
+                                                  ? d2dSource.cursor : qsTr("not established"))
+                wrapMode: Text.Wrap
+            }
+
+            Label {
+                x: Theme.horizontalPageMargin
+                width: page.width - 2 * Theme.horizontalPageMargin
+                text: qsTr("D2D status: %1").arg(d2dSource.status)
+                wrapMode: Text.Wrap
+            }
+
             Label {
                 x: Theme.horizontalPageMargin
                 width: page.width - 2 * Theme.horizontalPageMargin

@@ -42,6 +42,8 @@ FILE & CONTEXT RULE:
 #include <sailfishapp.h>
 
 #include "chatchecker.h"
+#include "d2dsource.h"
+#include "pollingcoordinator.h"
 
 int main(int argc, char *argv[])
 {
@@ -49,7 +51,11 @@ int main(int argc, char *argv[])
     QScopedPointer<QQuickView> view(SailfishApp::createView());
 
     ChatChecker chatChecker;
+    D2DSource d2dSource;
+    PollingCoordinator pollingCoordinator(&chatChecker, &d2dSource);
     view->rootContext()->setContextProperty("chatChecker", &chatChecker);
+    view->rootContext()->setContextProperty("d2dSource", &d2dSource);
+    view->rootContext()->setContextProperty("pollingCoordinator", &pollingCoordinator);
 
     view->setSource(SailfishApp::pathToMainQml());
     view->show();

@@ -37,7 +37,6 @@ FILE & CONTEXT RULE:
 
 class QNetworkReply;
 class QNetworkCookieJar;
-class QTimer;
 
 class ChatChecker : public QObject
 {
@@ -51,7 +50,6 @@ class ChatChecker : public QObject
     Q_PROPERTY(QString status READ status NOTIFY statusChanged)
     Q_PROPERTY(bool loggedIn READ loggedIn NOTIFY loggedInChanged)
     Q_PROPERTY(bool busy READ busy NOTIFY busyChanged)
-    Q_PROPERTY(bool pollingActive READ pollingActive NOTIFY pollingActiveChanged)
 
 public:
     explicit ChatChecker(QObject *parent = nullptr);
@@ -72,14 +70,11 @@ public:
     QString status() const;
     bool loggedIn() const;
     bool busy() const;
-    bool pollingActive() const;
 
     Q_INVOKABLE void login();
     Q_INVOKABLE void checkNow();
     Q_INVOKABLE void loginAndCheckNow();
     Q_INVOKABLE void resetSession();
-    Q_INVOKABLE void startPolling();
-    Q_INVOKABLE void stopPolling();
 
 signals:
     void baseUrlChanged();
@@ -91,9 +86,9 @@ signals:
     void statusChanged();
     void loggedInChanged();
     void busyChanged();
-    void pollingActiveChanged();
 
     void notifyRequested(const QString &summaryText, const QString &bodyText);
+    void loginSucceeded();
 
 private:
     void setStatus(const QString &value);
@@ -107,7 +102,6 @@ private:
 private:
     QNetworkAccessManager m_network;
     QNetworkCookieJar *m_cookieJar;
-    QTimer *m_pollTimer;
 
     QString m_baseUrl;
     QString m_user;

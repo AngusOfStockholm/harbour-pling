@@ -45,9 +45,13 @@ CONFIG += sailfishapp
 QT += network
 
 SOURCES += src/harbour-pling.cpp \
-    src/chatchecker.cpp
+    src/chatchecker.cpp \
+    src/d2dsource.cpp \
+    src/pollingcoordinator.cpp
 
-HEADERS += src/chatchecker.h
+HEADERS += src/chatchecker.h \
+    src/d2dsource.h \
+    src/pollingcoordinator.h
 
 DISTFILES += qml/harbour-pling.qml \
     qml/cover/CoverPage.qml \

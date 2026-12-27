@@ -40,13 +40,13 @@ FILE & CONTEXT RULE:
 #include <QSettings>
 #include <QUrl>
 #include <QUrlQuery>
-#include <QTimer>
 
 namespace {
 
 static const char *SETTINGS_GROUP = "ChatChecker";
 static const char *KEY_BASE_URL = "baseUrl";
 static const char *KEY_USER = "user";
+static const char *KEY_PASSWORD = "password";
 static const char *KEY_CHAT = "chat";
 static const char *KEY_LAST_SEEN_ID = "lastSeenId";
 
@@ -65,6 +65,14 @@ void saveUserSetting(const QString &value)
     QSettings settings("harbour-pling", "harbour-pling");
     settings.beginGroup(SETTINGS_GROUP);
     settings.setValue(KEY_USER, value);
+    settings.endGroup();
+}
+
+void savePasswordSetting(const QString &value)
+{
+    QSettings settings("harbour-pling", "harbour-pling");
+    settings.beginGroup(SETTINGS_GROUP);
+    settings.setValue(KEY_PASSWORD, value);
     settings.endGroup();
 }
 
@@ -103,26 +111,12 @@ ChatChecker::ChatChecker(QObject *parent)
 
     m_baseUrl = settings.value(KEY_BASE_URL, m_baseUrl).toString();
     m_user = settings.value(KEY_USER, m_user).toString();
+    m_password = settings.value(KEY_PASSWORD, m_password).toString();
     m_chat = settings.value(KEY_CHAT, m_chat).toString();
     m_lastSeenId = settings.value(KEY_LAST_SEEN_ID, m_lastSeenId).toInt();
 
     settings.endGroup();
 
-    m_pollTimer = new QTimer(this);
-    m_pollTimer->setInterval(10000); // 10 seconds
-
-    connect(m_pollTimer, &QTimer::timeout, this, [this]() {
-        if (m_busy)
-            return;
-
-        if (!m_loggedIn)
-            return;
-
-        if (m_chat.isEmpty())
-            return;
-
-        checkNow();
-    });
 }
 
 QString ChatChecker::baseUrl() const
@@ -166,6 +160,7 @@ void ChatChecker::setPassword(const QString &value)
         return;
 
     m_password = value;
+    savePasswordSetting(m_password);
     emit passwordChanged();
 }
 
@@ -202,11 +197,6 @@ bool ChatChecker::loggedIn() const
 bool ChatChecker::busy() const
 {
     return m_busy;
-}
-
-bool ChatChecker::pollingActive() const
-{
-    return m_pollTimer && m_pollTimer->isActive();
 }
 
 void ChatChecker::setStatus(const QString &value)
@@ -284,17 +274,11 @@ void ChatChecker::checkNow()
         return;
     }
 
-    if (m_chat.isEmpty()) {
-        setStatus("Chat is required");
-        return;
-    }
-
     setBusy(true);
     setStatus("Checking...");
 
     QUrl url(m_baseUrl + "/poll");
     QUrlQuery query;
-    query.addQueryItem("chat", m_chat);
     query.addQueryItem("after_id", QString::number(m_lastSeenId));
     url.setQuery(query);
 
@@ -358,40 +342,6 @@ cookie.setExpirationDate(QDateTime::fromTime_t(0));
     setLastSeenId(0);
     setStatus("Session reset");
 
-    if (m_pollTimer->isActive()) {
-        m_pollTimer->stop();
-        emit pollingActiveChanged();
-    }
-}
-
-void ChatChecker::startPolling()
-{
-    if (!m_pollTimer)
-        return;
-
-    if (m_pollTimer->isActive()) {
-        setStatus("Polling already active");
-        return;
-    }
-
-    m_pollTimer->start();
-    emit pollingActiveChanged();
-    setStatus("Polling started");
-}
-
-void ChatChecker::stopPolling()
-{
-    if (!m_pollTimer)
-        return;
-
-    if (!m_pollTimer->isActive()) {
-        setStatus("Polling already stopped");
-        return;
-    }
-
-    m_pollTimer->stop();
-    emit pollingActiveChanged();
-    setStatus("Polling stopped");
 }
 
 void ChatChecker::handleLoginReply(QNetworkReply *reply, bool thenCheck)
@@ -411,13 +361,8 @@ void ChatChecker::handleLoginReply(QNetworkReply *reply, bool thenCheck)
 
     if (statusCode == 303) {
         setLoggedIn(true);
-
-        if (!m_pollTimer->isActive()) {
-            m_pollTimer->start();
-            emit pollingActiveChanged();
-        }
-
         setStatus("Login OK");
+        emit loginSucceeded();
 
         reply->deleteLater();
 
@@ -479,6 +424,10 @@ void ChatChecker::handlePollReply(QNetworkReply *reply)
     const QJsonObject obj = doc.object();
     const int latestMessageId = obj.value("latest_message_id").toInt(-1);
     const bool hasUnseenFromOthers = obj.value("has_unseen_from_others").toBool(false);
+    const QString latestOtherSender =
+            obj.value("latest_other_sender").toString();
+    const QString latestOtherPreview =
+            obj.value("latest_other_preview").toString();
 
     if (latestMessageId < 0) {
         setBusy(false);
@@ -493,11 +442,20 @@ void ChatChecker::handlePollReply(QNetworkReply *reply)
 
         if (previousId > 0) {
             if (hasUnseenFromOthers) {
-                emit notifyRequested("Pling",
-                                     QString("New message in %1 (id %2)")
-                                     .arg(m_chat)
-                                     .arg(latestMessageId));
-                setStatus(QString("New message from someone else: %1").arg(latestMessageId));
+
+                QString notificationBody = "💬";
+
+                if (!latestOtherSender.isEmpty() && !latestOtherPreview.isEmpty()) {
+                    notificationBody = QString("%1: %2")
+                            .arg(latestOtherSender, latestOtherPreview);
+                } else if (!latestOtherSender.isEmpty()) {
+                    notificationBody = latestOtherSender;
+                } else if (!latestOtherPreview.isEmpty()) {
+                    notificationBody = latestOtherPreview;
+                }
+
+                emit notifyRequested("Pling", notificationBody);
+                setStatus("New message received");
             } else {
                 setStatus("New message was your own");
             }
