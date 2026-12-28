@@ -54,6 +54,16 @@ The existing D-Bus action carries only a local key. Before publishing, Pling sto
 
 `qml/pages/ChatPage.qml` reuses the loaded viewer and requests only a yes/no answer about unsent work. If the page cannot confirm it is safe to leave, the user decides whether to discard the current work. A cold tap opens the message or its login form before any default chat. Chattifnatt checks the viewer's account and membership, positions the post and acknowledges it only once visible. The matching embedded page leaves sound and notification registration to Pling. Ordinary browsers retain their own web behaviour.
 
+## Chat recovery in 0.1-5
+
+`src/chatchecker.cpp` uses [Linux boot time](https://www.man7.org/linux/man-pages/man3/clock_gettime.3.html) to count time spent asleep toward retry delays and the 30-second request timeout. The next check can abort an overdue network request. A pending Sailfish Secrets operation has no network timeout. After a transport error Pling retries with a fresh network manager and keeps the signed-in session cookies in memory. Delays increase from 10 to 20, 40 and 60 seconds. Server, validation, Secrets and notification errors keep their five-minute maximum.
+
+`src/pollingcoordinator.cpp` listens for application activation, return of connectivity and changes while already online. These events can shorten a network retry. Automatic checks use the same busy guard and allow nine seconds between request starts to accommodate the normal ten-second timer's jitter. **Check now** still permits an immediate manual check when idle.
+
+While a chat retry is pending, the coordinator also requests a [Sailfish background wake](https://github.com/sailfishos/nemo-keepalive) through `BackgroundActivity`. The usual window is 60–90 seconds. Longer retry delays move the window later. The wake releases on completion or after a 12-second budget. Success, pause and sign-out cancel the scheduled wake. Healthy polling and D2D have no additional wake schedule. Extended outages can cost battery power. The OS can delay wake-ups.
+
+`qml/pages/FirstPage.qml` shows the last failed check under **Notifications**. The account's settings retain one local timestamp and a short error category or numeric code across successful checks and restarts. Explicit sign-out clears it. The diagnostic excludes message content, request URLs, network addresses and raw error strings.
+
 ## Current limitations
 
 - The OS can suspend polling. A closed process cannot receive fresh alerts. Catch-up starts when Pling is running and authenticated again.

@@ -36,6 +36,7 @@ FILE & CONTEXT RULE:
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QLocale>
+#include <QNetworkAccessManager>
 #include <QNetworkCookie>
 #include <QNetworkCookieJar>
 #include <QNetworkReply>
@@ -46,6 +47,7 @@ FILE & CONTEXT RULE:
 #include <QTimer>
 #include <QUrl>
 #include <QUrlQuery>
+#include <time.h>
 
 namespace {
 
@@ -87,18 +89,24 @@ QNetworkRequest requestFor(const QUrl &url)
     return request;
 }
 
-void limitRequestTime(QNetworkReply *reply)
+const int requestTimeoutMs = 30000;
+
+// QElapsedTimer on the Jolla stops advancing during system suspend.
+qint64 elapsedIncludingSleepMs()
 {
-    QTimer *timeout = new QTimer(reply);
-    timeout->setSingleShot(true);
-    QObject::connect(timeout, &QTimer::timeout, reply, &QNetworkReply::abort);
-    timeout->start(30000);
+#ifdef CLOCK_BOOTTIME
+    struct timespec now;
+    if (clock_gettime(CLOCK_BOOTTIME, &now) == 0)
+        return qint64(now.tv_sec) * 1000 + now.tv_nsec / 1000000;
+#endif
+    return QDateTime::currentMSecsSinceEpoch();
 }
 
 bool temporaryFailure(int status, QNetworkReply *reply)
 {
     return status == 408 || status == 429 || status >= 500
-            || (status == 0 && reply->error() != QNetworkReply::SslHandshakeFailedError);
+            || (reply->error() != QNetworkReply::SslHandshakeFailedError
+                && (status == 0 || (status < 400 && reply->error() != QNetworkReply::NoError)));
 }
 
 // Relay supplies read state per conversation, independent of the alert cursor.
@@ -161,6 +169,7 @@ ChatChecker::ChatChecker(QObject *parent)
     : QObject(parent)
     , m_settings("harbour-pling", "harbour-pling")
     , m_credentials(new ChatCredentials(this))
+    , m_network(new QNetworkAccessManager(this))
 {
     m_settings.beginGroup("ChatChecker");
     m_baseUrl = configuredServer(m_settings.value("baseUrl", defaultServer).toString());
@@ -250,6 +259,10 @@ QString ChatChecker::lastIncomingTime() const
 void ChatChecker::clearActivity()
 {
     m_retrySeconds = 0;
+    m_retryAtMs = 0;
+    m_requestStartedMs = -1;
+    m_refreshNetwork = false;
+    m_lastFailure.clear();
     m_unreadChats = -1;
     m_lastCheck = QDateTime();
     m_lastIncoming = QDateTime();
@@ -338,7 +351,9 @@ void ChatChecker::loadPosition(bool upgrade)
 
     m_hasPosition = m_settings.contains(m_positionKey);
     m_lastSeenId = m_settings.value(m_positionKey, 0).toInt();
+    m_lastFailure = m_settings.value("lastFailure/" + m_positionKey).toString();
     emit lastSeenIdChanged();
+    emit activityChanged();
 }
 
 void ChatChecker::setLastSeenId(int value)
@@ -409,15 +424,42 @@ void ChatChecker::beginLogin()
     }
 }
 
+void ChatChecker::prepareNetwork()
+{
+    if (!m_refreshNetwork)
+        return;
+
+    // Drop stale sockets and bearer state after a route change. Keep the
+    // in-memory session cookies so a failed poll doesn't force another login.
+    QNetworkAccessManager *old = m_network;
+    m_network = new QNetworkAccessManager(this);
+    if (m_loggedIn) {
+        QNetworkCookieJar *cookies = old->cookieJar();
+        cookies->setParent(m_network);
+        m_network->setCookieJar(cookies);
+    }
+    old->deleteLater();
+    m_refreshNetwork = false;
+}
+
+void ChatChecker::watchRequest(QNetworkReply *reply)
+{
+    m_request = reply;
+    m_requestStartedMs = elapsedIncludingSleepMs();
+    connect(reply, &QNetworkReply::finished, this, [this]() { m_request.clear(); });
+    QTimer::singleShot(requestTimeoutMs, reply, &QNetworkReply::abort);
+}
+
 void ChatChecker::postLogin(const QString &password)
 {
-    m_network.setCookieJar(new QNetworkCookieJar(&m_network));
+    prepareNetwork();
+    m_network->setCookieJar(new QNetworkCookieJar(m_network));
     QNetworkRequest request = requestFor(QUrl(m_baseUrl + "/login"));
     request.setHeader(QNetworkRequest::ContentTypeHeader, "application/x-www-form-urlencoded");
     const QByteArray form = "user=" + QUrl::toPercentEncoding(m_user)
             + "&password=" + QUrl::toPercentEncoding(password);
-    QNetworkReply *reply = m_network.post(request, form);
-    limitRequestTime(reply);
+    QNetworkReply *reply = m_network->post(request, form);
+    watchRequest(reply);
     connect(reply, &QNetworkReply::finished, this, [this, reply]() {
         reply->deleteLater();
         handleLoginReply(reply);
@@ -436,7 +478,7 @@ void ChatChecker::handleLoginReply(QNetworkReply *reply)
         return;
     }
     if (temporaryFailure(status, reply)) {
-        retryLater(tr("Cannot reach the chat server"));
+        retryRequest(reply, status);
         return;
     }
     const QUrl location = reply->attribute(QNetworkRequest::RedirectionTargetAttribute).toUrl();
@@ -448,7 +490,7 @@ void ChatChecker::handleLoginReply(QNetworkReply *reply)
 
     bool authenticated = false;
     bool sameUser = false;
-    const auto cookies = m_network.cookieJar()->cookiesForUrl(QUrl(m_baseUrl + "/poll"));
+    const auto cookies = m_network->cookieJar()->cookiesForUrl(QUrl(m_baseUrl + "/poll"));
     for (const QNetworkCookie &cookie : cookies) {
         if (cookie.name() == "dotdot_auth")
             authenticated = !cookie.value().isEmpty();
@@ -483,7 +525,7 @@ void ChatChecker::requireSignIn(const QString &message)
     m_sessionActive = false;
     m_renewing = false;
     clearActivity();
-    m_network.setCookieJar(new QNetworkCookieJar(&m_network));
+    m_network->setCookieJar(new QNetworkCookieJar(m_network));
     viewerNeedsLogin();
     m_settings.setValue("autoLogin", false);
     m_settings.sync();
@@ -495,10 +537,44 @@ void ChatChecker::requireSignIn(const QString &message)
     emit sessionEnded();
 }
 
-void ChatChecker::retryLater(const QString &message)
+void ChatChecker::retryRequest(QNetworkReply *reply, int status)
 {
-    m_retrySeconds = m_retrySeconds == 0 ? 10 : qMin(300, m_retrySeconds * 2);
-    m_retryClock.start();
+    if (status >= 400 || (status && reply->error() == QNetworkReply::NoError)) {
+        retryLater(tr("Chat server returned HTTP %1").arg(status));
+        return;
+    }
+
+    // Never persist a URL, response body or raw network error string.
+    QString reason;
+    switch (reply->error()) {
+    case QNetworkReply::OperationCanceledError: // Our request deadline calls abort().
+    case QNetworkReply::TimeoutError:
+        reason = tr("Chat request timed out");
+        break;
+    case QNetworkReply::HostNotFoundError:
+        reason = tr("Chat server name lookup failed");
+        break;
+    case QNetworkReply::NetworkSessionFailedError:
+    case QNetworkReply::TemporaryNetworkFailureError:
+        reason = tr("Network connection interrupted");
+        break;
+    case QNetworkReply::SslHandshakeFailedError:
+        retryLater(tr("Secure connection failed"));
+        return;
+    default:
+        reason = tr("Chat network error %1").arg(int(reply->error()));
+    }
+    retryLater(reason, true);
+}
+
+void ChatChecker::retryLater(const QString &message, bool networkFailure)
+{
+    m_refreshNetwork = networkFailure;
+    const int limit = networkFailure ? 60 : 300;
+    m_retrySeconds = m_retrySeconds == 0 ? 10 : qMin(limit, m_retrySeconds * 2);
+    m_retryAtMs = elapsedIncludingSleepMs() + m_retrySeconds * 1000;
+    m_lastFailure = QDateTime::currentDateTime().toString("dd MMM HH:mm:ss") + " · " + message;
+    m_settings.setValue("lastFailure/" + m_positionKey, m_lastFailure);
     emit activityChanged();
     setStatus(tr("%1. Retry after %2 seconds.").arg(message).arg(m_retrySeconds));
     setBusy(false);
@@ -510,11 +586,12 @@ void ChatChecker::resetSession()
     // Keep busy until it finishes so it cannot be confused with a new login.
     m_sessionActive = false;
     m_pendingPassword.clear();
-    m_network.setCookieJar(new QNetworkCookieJar(&m_network));
+    m_network->setCookieJar(new QNetworkCookieJar(m_network));
     const QString key = m_settings.value("secretId").toString();
     viewerNeedsLogin();
     m_settings.setValue("autoLogin", false);
     m_settings.remove("secretId");
+    m_settings.remove("lastFailure/" + m_positionKey);
     m_settings.remove("password");
     m_settings.sync();
     clearActivity();
@@ -528,12 +605,25 @@ void ChatChecker::resetSession()
     m_credentials->remove(key);
 }
 
-void ChatChecker::checkWhenDue()
+void ChatChecker::checkWhenDue(bool recoveryHint)
 {
-    if (m_busy || (m_retrySeconds && m_retryClock.elapsed() < m_retrySeconds * 1000))
+    if (!m_sessionActive)
         return;
-    if (m_sessionActive)
-        checkNow();
+    const qint64 now = elapsedIncludingSleepMs();
+    if (m_busy) {
+        // The ordinary request timer can still have time left after suspend.
+        if (m_request && !m_request->isFinished() && now - m_requestStartedMs >= requestTimeoutMs)
+            m_request->abort();
+        return;
+    }
+    // Coalesce a reconnect, foreground event and the normal ten-second tick.
+    // Only transport errors can have their backoff shortened by a recovery hint.
+    if (recoveryHint && m_refreshNetwork)
+        m_retryAtMs = now;
+    if ((m_requestStartedMs >= 0 && now - m_requestStartedMs < 9000)
+            || (retrying() && now < m_retryAtMs))
+        return;
+    checkNow();
 }
 
 void ChatChecker::checkNow()
@@ -559,8 +649,9 @@ void ChatChecker::poll()
     if (through > m_lastSeenId)
         query.addQueryItem("through_id", QString::number(through));
     url.setQuery(query);
-    QNetworkReply *reply = m_network.get(requestFor(url));
-    limitRequestTime(reply);
+    prepareNetwork();
+    QNetworkReply *reply = m_network->get(requestFor(url));
+    watchRequest(reply);
     connect(reply, &QNetworkReply::finished, this, [this, reply]() {
         reply->deleteLater();
         handlePollReply(reply);
@@ -587,7 +678,7 @@ void ChatChecker::handlePollReply(QNetworkReply *reply)
     }
 
     if (reply->error() != QNetworkReply::NoError || status != 200) {
-        retryLater(tr("Chat check failed (%1)").arg(status));
+        retryRequest(reply, status);
         return;
     }
 

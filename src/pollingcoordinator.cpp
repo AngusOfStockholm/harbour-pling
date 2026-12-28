@@ -3,7 +3,10 @@
 #include "chatchecker.h"
 #include "d2dsource.h"
 
+#include <QGuiApplication>
+#include <QNetworkConfigurationManager>
 #include <QTimer>
+#include <keepalive/backgroundactivity.h>
 
 PollingCoordinator::PollingCoordinator(ChatChecker *chatSource,
                                        D2DSource *d2dSource,
@@ -12,6 +15,8 @@ PollingCoordinator::PollingCoordinator(ChatChecker *chatSource,
     , m_chatSource(chatSource)
     , m_d2dSource(d2dSource)
     , m_pollTimer(new QTimer(this))
+    , m_retryWake(new BackgroundActivity(this))
+    , m_wakeBudget(new QTimer(this))
 {
     m_pollTimer->setInterval(10000);
 
@@ -22,7 +27,52 @@ PollingCoordinator::PollingCoordinator(ChatChecker *chatSource,
     connect(m_d2dSource, &D2DSource::busyChanged,
             this, &PollingCoordinator::busyChanged);
 
+    // A route may change while another interface keeps the phone online.
+    auto *networks = new QNetworkConfigurationManager(this);
+    const auto recoverChat = [this]() {
+        if (pollingActive())
+            m_chatSource->checkWhenDue(true);
+    };
+    connect(networks, &QNetworkConfigurationManager::onlineStateChanged, this,
+            [recoverChat](bool online) {
+        if (online)
+            recoverChat();
+    });
+    connect(networks, &QNetworkConfigurationManager::configurationChanged, this,
+            [this, networks, recoverChat]() {
+        if (m_chatSource->retrying() && networks->isOnline())
+            recoverChat();
+    });
+    connect(qGuiApp, &QGuiApplication::applicationStateChanged, this,
+            [recoverChat](Qt::ApplicationState state) {
+        if (state == Qt::ApplicationActive)
+            recoverChat();
+    });
+
+    // Only a failed check needs a Sailfish wake. A successful retry or pause
+    // cancels it. Never hold the CPU awake indefinitely for a hanging request.
+    m_wakeBudget->setSingleShot(true);
+    connect(m_wakeBudget, &QTimer::timeout, this, &PollingCoordinator::updateRetryWake);
+    connect(m_retryWake, &BackgroundActivity::running, this, [this]() {
+        if (!m_retryWake->isRunning())
+            return;
+        if (!pollingActive() || !m_chatSource->retrying()) {
+            updateRetryWake();
+            return;
+        }
+        m_wakeBudget->start(12000);
+        m_chatSource->checkWhenDue();
+        if (!m_chatSource->busy() && m_wakeBudget->isActive())
+            updateRetryWake();
+    });
+    connect(m_chatSource, &ChatChecker::busyChanged, this, [this]() {
+        if (!m_chatSource->busy())
+            updateRetryWake();
+    });
+    connect(this, &PollingCoordinator::pollingActiveChanged,
+            this, &PollingCoordinator::updateRetryWake);
     connect(m_chatSource, &ChatChecker::sessionEnded, this, [this]() {
+        updateRetryWake();
         if (!m_d2dSource->canPoll())
             stopPolling();
     });
@@ -127,4 +177,16 @@ void PollingCoordinator::checkTimedSources()
 
     if (m_d2dSource->canPoll() && !m_d2dSource->busy())
         m_d2dSource->checkNow();
+}
+
+void PollingCoordinator::updateRetryWake()
+{
+    m_wakeBudget->stop();
+    if (!pollingActive() || !m_chatSource->sessionActive() || !m_chatSource->retrying()) {
+        if (!m_retryWake->isStopped())
+            m_retryWake->stop();
+    } else if (!m_retryWake->isWaiting()) {
+        const int delay = qMax(60, m_chatSource->retryDelaySeconds());
+        m_retryWake->wait(delay, delay + 30);
+    }
 }

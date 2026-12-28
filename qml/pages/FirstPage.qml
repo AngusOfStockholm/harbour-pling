@@ -193,8 +193,19 @@ Page {
             Label {
                 x: Theme.horizontalPageMargin
                 width: page.labelWidth
-                text: pollingCoordinator.pollingActive ? qsTr("Polling every 10 seconds")
-                                                       : qsTr("Polling stopped")
+                text: !pollingCoordinator.pollingActive ? qsTr("Polling stopped")
+                      : chatChecker.retrying ? qsTr("Retrying chat checks")
+                      : qsTr("Polling every 10 seconds")
+                wrapMode: Text.Wrap
+            }
+            Label {
+                x: Theme.horizontalPageMargin
+                width: page.labelWidth
+                visible: chatChecker.sessionActive && chatChecker.lastFailure.length > 0
+                text: qsTr("Last failed check on %1").arg(chatChecker.lastFailure)
+                textFormat: Text.PlainText
+                color: Theme.secondaryColor
+                font.pixelSize: Theme.fontSizeSmall
                 wrapMode: Text.Wrap
             }
             Label {

@@ -33,12 +33,12 @@ FILE & CONTEXT RULE:
 #define CHATCHECKER_H
 
 #include <QDateTime>
-#include <QElapsedTimer>
 #include <QObject>
-#include <QNetworkAccessManager>
+#include <QPointer>
 #include <QSettings>
 #include <QUrl>
 
+class QNetworkAccessManager;
 class QNetworkReply;
 class QJsonArray;
 class ChatCredentials;
@@ -60,6 +60,7 @@ class ChatChecker : public QObject
     Q_PROPERTY(QString lastCheckTime READ lastCheckTime NOTIFY activityChanged)
     Q_PROPERTY(QString lastIncomingTime READ lastIncomingTime NOTIFY activityChanged)
     Q_PROPERTY(bool retrying READ retrying NOTIFY activityChanged)
+    Q_PROPERTY(QString lastFailure READ lastFailure NOTIFY activityChanged)
     Q_PROPERTY(QString linkStatus READ linkStatus NOTIFY activityChanged)
 
 public:
@@ -78,11 +79,13 @@ public:
     QString lastCheckTime() const;
     QString lastIncomingTime() const;
     bool retrying() const { return m_retrySeconds > 0; }
+    int retryDelaySeconds() const { return m_retrySeconds; }
+    QString lastFailure() const { return m_lastFailure; }
     QString linkStatus() const { return m_linkStatus; }
 
     void startSession();
     void notificationPresented(const QString &eventId);
-    void checkWhenDue();
+    void checkWhenDue(bool recoveryHint = false);
     bool signIn(const QString &server, const QString &user, const QString &password);
     Q_INVOKABLE void checkNow();
     Q_INVOKABLE void resetSession();
@@ -118,14 +121,18 @@ private:
     void finishLogin();
     void clearActivity();
     void requireSignIn(const QString &message);
-    void retryLater(const QString &message);
+    void retryLater(const QString &message, bool networkFailure = false);
+    void retryRequest(QNetworkReply *reply, int status);
+    void prepareNetwork();
+    void watchRequest(QNetworkReply *reply);
     void poll();
     void handlePollReply(QNetworkReply *reply);
     bool publishAlerts(const QJsonArray &alerts, int throughId);
 
     QSettings m_settings;
     ChatCredentials *m_credentials;
-    QNetworkAccessManager m_network;
+    QNetworkAccessManager *m_network;
+    QPointer<QNetworkReply> m_request;
 
     QString m_baseUrl;
     QString m_user;
@@ -140,8 +147,11 @@ private:
     bool m_loggedIn = false;
     bool m_busy = false;
     bool m_renewing = false;
-    QElapsedTimer m_retryClock;
+    qint64 m_requestStartedMs = -1;
+    qint64 m_retryAtMs = 0;
+    bool m_refreshNetwork = false;
     int m_retrySeconds = 0;
+    QString m_lastFailure;
     int m_unreadChats = -1;
     QDateTime m_lastCheck;
     QDateTime m_lastIncoming;

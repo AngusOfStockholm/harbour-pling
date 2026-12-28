@@ -3,6 +3,7 @@
 
 #include <QObject>
 
+class BackgroundActivity;
 class ChatChecker;
 class D2DSource;
 class QTimer;
@@ -46,10 +47,13 @@ signals:
 
 private:
     void checkTimedSources();
+    void updateRetryWake();
 
     ChatChecker *m_chatSource;
     D2DSource *m_d2dSource;
     QTimer *m_pollTimer;
+    BackgroundActivity *m_retryWake;
+    QTimer *m_wakeBudget;
 };
 
 #endif // POLLINGCOORDINATOR_H

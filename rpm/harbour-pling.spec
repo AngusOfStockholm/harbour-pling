@@ -2,7 +2,7 @@ Name:       harbour-pling
 
 Summary:    Chattifnatt viewer and native Pling notifications
 Version:    0.1
-Release:    4
+Release:    5
 License:    LICENSE
 URL:        http://example.org/
 Source0:    %{name}-%{version}.tar.bz2
@@ -15,6 +15,7 @@ Requires:   sailfishsecretsdaemon
 Requires:   sailfishsecretsdaemon-secretsplugins-default
 BuildRequires:  pkgconfig(sailfishapp) >= 1.0.2
 BuildRequires:  pkgconfig(sailfishsecrets)
+BuildRequires:  pkgconfig(keepalive)
 BuildRequires:  pkgconfig(qt5embedwidget)
 BuildRequires:  pkgconfig(Qt5Core)
 BuildRequires:  pkgconfig(Qt5DBus)

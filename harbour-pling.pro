@@ -43,7 +43,7 @@ TARGET = harbour-pling
 
 CONFIG += sailfishapp c++11
 QT += network dbus
-PKGCONFIG += sailfishsecrets qt5embedwidget
+PKGCONFIG += sailfishsecrets qt5embedwidget keepalive
 INCLUDEPATH += /usr/include/Sailfish
 
 SOURCES += src/harbour-pling.cpp \

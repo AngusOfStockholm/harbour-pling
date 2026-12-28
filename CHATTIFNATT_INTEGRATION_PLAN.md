@@ -1,6 +1,6 @@
 # Pling and Chattifnatt
 
-27 December 2026 · Build C on the Jolla · Individual message highlights and draft protection confirmed
+28 December 2026 · Build C on the Jolla · Polling recovery prepared in 0.1-5 source
 
 ## What should happen on the Jolla
 
@@ -187,3 +187,17 @@ Build B is saved locally at `checkpoint/pling-activation-b` (`21af92a`). Build C
 - [ ] Tap while offline and signed out in separate trials. Verify Retry and direct return after login. Check that viewing an old post leaves newer messages unread.
 
 **Scope boundary.** Opening an existing notification after Pling exits is included. Receiving new alerts while the process is stopped would require separate delivery work. Keep the existing polling model for this release. No change to other devices’ browser push delivery or to D2D navigation is planned.
+
+### 5 · Jolla polling recovery trial
+
+On 28 December, Relay received no native chat polls between 13:09:05 and 14:35:06 CET. Other chat traffic continued. Three incoming posts in one chat fell inside the gap. After a restart, Pling signed in and polled from its previous position. Ten seconds later the next poll showed that the position had advanced through all six intervening posts. Relay cannot confirm whether the catch-up alert appeared or sounded.
+
+The cover showed **Retrying…**, so at least one check failed. The network address differed across the gap. A change of Wi-Fi while mobile data remained connected is plausible. The precise error on 0.1-4 is unknown.
+
+The recovery candidate is in `checkpoint/pling-poll-recovery`. Use the existing Qt Creator project for the owner’s manual build and deployment. The new dependency is `pkgconfig(keepalive)`. No Relay changes are needed.
+
+- [ ] With 0.1-5 signed in, verify normal checks and note **Checked**. Keep mobile data available, disconnect Wi-Fi while Pling is on its cover and leave the display off. Verify polling continues or resumes without a restart or opening settings.
+- [ ] In a separate trial, interrupt connectivity until **Retrying…** appears. Restore it with the screen locked. Compare the time of the first successful Relay poll with the return of connectivity. Check for one catch-up entry per affected chat and no duplicates on subsequent polls.
+- [ ] After recovery, check **Pling settings → Notifications → Last failed check**. Verify that the time and reason survive a restart and that explicit sign-out clears the diagnostic.
+- [ ] Pause polling during a retry. Reconnect and bring Pling forward. Verify no automatic requests until **Start polling**. Repeat with D2D enabled and verify chat sign-out leaves D2D running.
+- [ ] Check battery use during an extended outage and normal screen-off use. A healthy session should have no extra retry wakes.
